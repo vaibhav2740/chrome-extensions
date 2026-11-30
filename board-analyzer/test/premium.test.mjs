@@ -105,6 +105,7 @@ class FakeWorker {
     this.sent.push(m);
     if (this.kind === "engine") queueMicrotask(() => { if (m === "uci") this.onmessage({ data: "uciok" }); if (m === "isready") this.onmessage({ data: "readyok" }); });
     else if (m && m.type === "scan") setTimeout(() => { const res = nextResult(m); this.onmessage({ data: { type: "result", id: m.id, result: res } }); }, 5);
+    else if (m && m.type === "locate") setTimeout(() => { this.onmessage({ data: { type: "result", id: m.id, result: nextLocate(m) } }); }, 5);
   }
   terminate() {}
 }
@@ -117,6 +118,7 @@ const read = (placement, over = {}) => ({
   corners: [[320, 90], [960, 90], [960, 630], [320, 630]], imageSize: [1280, 720], ms: { locate: 1, read: 1 }, ...over,
 });
 let nextResult = () => read(START);
+let nextLocate = () => ({ boards: [], imageSize: [1280, 720] });
 const store = {};
 const listeners = [];
 let manifest = { version: "2.0.0", update_url: "https://clients2.google.com/service/update2/crx" }; // a store install
@@ -221,7 +223,7 @@ await waitFor(() => count("videoFrame") > vfFree);
 check("with minutes left, the free plan follows the video (it starts by reading the frame)", count("videoFrame") === vfFree + 1 && !w.document.body.classList.contains("upsell"));
 reply({ type: "videoFrame", id: last("videoFrame").id, ok: false, error: "No video" });
 await sleep(30);
-check("(no board there: it stops and says so)", !$("auto").checked && /No chess board found/.test($("noteText").textContent));
+check("(the video's picture cannot be had: it stops and says so)", !$("auto").checked && /could not be read/.test($("noteText").textContent), $("noteText").textContent);
 $("planBtn").click();
 $("upsellGo").click();
 check("Get Premium opens the options page at the Premium section", sentToBg.some((m) => m.type === "openOptions" && m.section === "premium") && !w.document.body.classList.contains("upsell"));
@@ -369,6 +371,148 @@ console.log("3e. Follow a video, the quick way (a thumbnail instead of a sharp r
   check("when the video goes back a move, so does the board (→ goes forward again)", /video: back/.test($("status").textContent) || fenNow().startsWith(back.fen().split(" ")[0]), $("status").textContent + " " + fenNow());
 }
 
+console.log("3f. Follow a broadcast: the board comes and goes");
+{
+  const set = loadSet("P1_start__A_cburnett_brown.png");
+  const BOX = [TRUE_BOX.x / REGION, TRUE_BOX.y / REGION, (TRUE_BOX.x + TRUE_BOX.w) / REGION, (TRUE_BOX.y + TRUE_BOX.h) / REGION];
+  const K = 600 / REGION, x0 = TRUE_BOX.x * K, x1 = (TRUE_BOX.x + TRUE_BOX.w) * K;
+  const EMPTY = "8/8/8/8/8/8/8/8";
+  // what the reader answers for a board it found by its grid, in a sharp 600 px picture of the watched area
+  const seen = (placement, over = {}) => read(placement, { found: "grid", corners: [[x0, x0], [x1, x0], [x1, x1], [x0, x1]], imageSize: [600, 600], boards: [[x0, x0, x1, x1]], ...over });
+  const gone = () => read(EMPTY, { found: "none", pieces: 0, confidence: 0, corners: null, boards: [], imageSize: [600, 600] });
+  const F = w.__panel.follow, T = w.__panel.track;
+  const regionOf = (b) => { const bw = b[2] - b[0], bh = b[3] - b[1]; return [Math.max(0, b[0] - bw * 0.06), Math.max(0, b[1] - bh * 0.06), Math.min(1, b[2] + bw * 0.06), Math.min(1, b[3] + bh * 0.06)]; };
+  const sharp = async (placement, result, opts = {}) => {
+    nextResult = () => result;
+    const d = count("followDone");
+    reply({ type: "followFrame", blob: blob(), size: [600, 600], box: BOX, region: regionOf(F.board), px: thumbOf(set, placement, opts), pxSize: REGION });
+    await waitFor(() => count("followDone") > d);
+    await sleep(20);
+  };
+  const tilesOf = (placement, opts = {}) => reply({ type: "followTiles", seq: 1, px: thumbOf(set, placement, opts), size: REGION });
+  const locates = () => FakeWorker.scan.sent.filter((m) => m.type === "locate");
+  const chips = () => [...$("moves").querySelectorAll("button.mv")];
+
+  $("auto").checked = false; $("auto").onchange();
+  check("with Follow off there is no Follow strip", $("live").hidden);
+  nextResult = () => read(START, { found: "grid", boards: [[320, 90, 960, 630]] });
+  const vf0 = count("videoFrame"), fs0 = count("followStart");
+  $("auto").checked = true; $("auto").onchange();
+  check("while the board is being found, the strip says so", !$("live").hidden && /Finding the board/.test($("liveText").textContent) && $("live").classList.contains("busy"));
+  await waitFor(() => count("videoFrame") > vf0);
+  check("switching Follow off and on always looks at the video afresh (never at an old place)", count("videoFrame") === vf0 + 1);
+  reply({ type: "videoFrame", id: last("videoFrame").id, ok: true, blob: blob(), size: [1280, 720] });
+  await waitFor(() => count("followStart") > fs0);
+  check("the host is asked to outline the board that is followed", last("followStart").mark === true && last("followStart").board.map((v) => v.toFixed(3)).join() === "0.250,0.125,0.750,0.875");
+  check("the strip says Live and the note says the video is followed", $("live").classList.contains("ok") && /Live/.test($("liveText").textContent) && /Following the video/.test($("noteText").textContent), $("liveText").textContent + " | " + $("noteText").textContent);
+  check("there is no move list before a move is played", $("moves").hidden && fenNow().startsWith(START + " w"));
+
+  await sharp(START, seen(START), { seed: 11 });
+  check("a board found by its grid is only ever read where the grid is", scans().at(-1).opts.gridOnly === true && JSON.stringify(scans().at(-1).opts.box.map(Math.round)) === JSON.stringify([x0, x0, x1, x1].map(Math.round)));
+  check("the thumbnail grid is taken from the board's own grid, exactly", !!T.box && Math.abs(T.box.x - TRUE_BOX.x) < 0.01 && Math.abs(T.box.w - TRUE_BOX.w) < 0.01, JSON.stringify(T.box));
+
+  const g = new Chess();
+  const pl = () => g.fen().split(" ")[0];
+  for (const [i, san] of ["e4", "e5", "Nf3"].entries()) { const m = g.move(san); tilesOf(pl(), { highlight: [m.from, m.to], seed: 20 + i }); }
+  check("moves seen in the thumbnails are played", fenNow().startsWith(pl() + " b"), fenNow());
+  check("the move list shows them, numbered, with the move on the board marked", !$("moves").hidden && chips().map((b) => b.textContent).join(" ") === "Start e4 e5 Nf3" && [...$("moves").querySelectorAll(".no")].map((e) => e.textContent).join(" ") === "1. 2." && $("moves").querySelector(".mv.on").textContent === "Nf3", $("moves").textContent);
+  chips()[1].click();
+  check("clicking a move in the list goes to it", fenNow().startsWith(AFTER_E4 + " b") && $("moves").querySelector(".mv.on").textContent === "e4", fenNow());
+  check("the strip says how far behind the video the board is, and offers to catch up", $("live").classList.contains("behind") && /2 moves behind/.test($("liveText").textContent) && !$("liveCatch").hidden, $("liveText").textContent);
+  check("the video's own position is marked in the list", $("moves").querySelector(".mv.live") && $("moves").querySelector(".mv.live").textContent === "Nf3");
+  const m4 = g.move("Nc6");
+  tilesOf(pl(), { highlight: [m4.from, m4.to], seed: 24 });
+  check("a move the video plays meanwhile is added to the list, not to the board", fenNow().startsWith(AFTER_E4 + " b") && chips().map((b) => b.textContent).join(" ") === "Start e4 e5 Nf3 Nc6" && /3 moves behind/.test($("liveText").textContent), $("moves").textContent + " | " + $("liveText").textContent);
+  $("liveCatch").click();
+  check("Catch up goes to what the video shows now", fenNow().startsWith(pl() + " w") && /Live/.test($("liveText").textContent) && $("liveCatch").hidden && !$("moves").querySelector(".mv.live"), fenNow());
+  chips()[0].click();
+  check("Start goes back to the first position", fenNow().startsWith(START + " w"));
+  $("liveCatch").click();
+
+  // the reader is sure Black is at the bottom, but the picture shows the very position the game is at
+  const fenA = fenNow();
+  await sharp(pl(), seen(pl(), { bottom: "black", bottomConfidence: 0.98 }), { seed: 30 });
+  check("a game does not turn around between two moves: a reader that suddenly sees it the other way up is not believed", fenNow() === fenA && T.black === false, fenNow());
+
+  // the video cuts to a camera view
+  const camera = new Uint8ClampedArray(REGION * REGION * 3);
+  for (let i = 0; i < REGION * REGION; i++) { const v = 90 + 60 * Math.sin(i / 97) + 40 * Math.sin((i % REGION) / 11); camera[3 * i] = v; camera[3 * i + 1] = v * 0.8; camera[3 * i + 2] = v * 0.6; }
+  const stops0 = count("followStop"), vf1 = count("videoFrame"), scans0 = scans().length, grabs0 = count("followGrab");
+  reply({ type: "followTiles", seq: 2, px: camera, size: REGION });
+  check("a thumbnail with no board in it means the video cut away: no move is guessed, nothing is read", fenNow() === fenA && count("followGrab") === grabs0 && scans().length === scans0);
+  check("the host stops watching that place and the strip says the board is off screen", count("followStop") === stops0 + 1 && F.state === "seek" && $("live").classList.contains("wait") && /No board on screen/.test($("liveText").textContent), $("liveText").textContent);
+  await waitFor(() => count("videoFrame") > vf1, 1500);
+  check("the whole picture is then looked at, in a smaller size", last("videoFrame").maxEdge === 1280);
+  const l0 = locates().length;
+  nextLocate = () => ({ boards: [], imageSize: [1280, 720] });
+  reply({ type: "videoFrame", id: last("videoFrame").id, ok: true, blob: blob(), size: [1280, 720] });
+  await waitFor(() => locates().length > l0);
+  await sleep(20);
+  check("only the board finder runs on it, not the reader", scans().length === scans0 && F.state === "seek");
+  await waitFor(() => count("videoFrame") > vf1 + 1, 2500);
+  check("it looks again about a second later, for as long as it takes", count("videoFrame") === vf1 + 2);
+  nextLocate = () => ({ boards: [{ box: [100, 100, 500, 500], corners: 49, squares: 64, filled: 30 }], imageSize: [1280, 720] });
+  const fs1 = count("followStart");
+  reply({ type: "videoFrame", id: last("videoFrame").id, ok: true, blob: blob(), size: [1280, 720] });
+  await waitFor(() => count("followStart") > fs1);
+  check("when a board is on screen again (here at a new place) it is followed there", last("followStart").board.map((v) => v.toFixed(3)).join() === "0.078,0.139,0.391,0.694" && F.state === "watch" && /Live/.test($("liveText").textContent), JSON.stringify(last("followStart")));
+  check("the position was kept all the while", fenNow() === fenA);
+  g.move("Bb5"); g.move("a6");
+  await sharp(pl(), seen(pl()), { seed: 31 });
+  check("the moves played while the board was off screen are filled in", fenNow().startsWith(pl() + " w") && /video: Bb5 a6/.test($("status").textContent) && chips().map((b) => b.textContent).join(" ") === "Start e4 e5 Nf3 Nc6 Bb5 a6", $("status").textContent);
+
+  // a sharp picture in which the board is not where it was
+  const stops1 = count("followStop"), fenB = fenNow();
+  await sharp(pl(), gone(), { seed: 32 });
+  check("a sharp picture with no board at its place also starts the search (and changes nothing)", F.state === "seek" && count("followStop") === stops1 + 1 && fenNow() === fenB);
+  await waitFor(() => count("videoFrame") > vf1 + 2, 1500);
+  nextLocate = () => ({ boards: [{ box: [100, 100, 500, 500], corners: 49, squares: 64, filled: 0 }], imageSize: [1280, 720] });
+  const fs2 = count("followStart");
+  reply({ type: "videoFrame", id: last("videoFrame").id, ok: true, blob: blob(), size: [1280, 720] });
+  await waitFor(() => count("followStart") > fs2);
+
+  // the board is back, but empty: the next game has not started
+  const stops2 = count("followStop");
+  await sharp(EMPTY, seen(EMPTY, { pieces: 0 }), { seed: 33 });
+  check("an empty board: the strip says it is waiting for the game, the last position stays", F.state === "empty" && /waiting for the game/.test($("liveText").textContent) && fenNow() === fenB && count("followStop") === stops2, $("liveText").textContent);
+  const grabs1 = count("followGrab");
+  tilesOf(EMPTY, { seed: 34 });
+  check("while the board stays empty nothing is read", count("followGrab") === grabs1);
+  tilesOf(START, { seed: 35 });
+  check("when pieces appear, a sharp picture is asked for", count("followGrab") === grabs1 + 1);
+  await sharp(START, seen(START, { start: true }), { seed: 36 });
+  check("the starting position on the video is a new game: the old moves are gone", fenNow().startsWith(START + " w") && /new game/.test($("status").textContent) && $("moves").hidden && F.state === "watch", $("status").textContent);
+  $("undo").click();
+  check("and ← has nothing to go back to", fenNow().startsWith(START + " w"));
+
+  // a broadcast with two boards
+  $("auto").checked = false; $("auto").onchange();
+  nextResult = () => read(START, { found: "grid", boards: [[320, 90, 960, 630], [1000, 100, 1200, 300]] });
+  const vf2 = count("videoFrame"), fs3 = count("followStart");
+  $("auto").checked = true; $("auto").onchange();
+  await waitFor(() => count("videoFrame") > vf2);
+  reply({ type: "videoFrame", id: last("videoFrame").id, ok: true, blob: blob(), size: [1280, 720] });
+  await waitFor(() => count("followStart") > fs3);
+  check("when the video shows two boards, the strip offers the next one", !$("liveNext").hidden && /2 boards/.test($("liveNext").title));
+  await sharp(START, seen(START), { seed: 40 });
+  const g2 = new Chess(); const mm = g2.move("d4");
+  tilesOf(g2.fen().split(" ")[0], { highlight: [mm.from, mm.to], seed: 41 });
+  check("(a move is played on the first board)", /video: d4/.test($("status").textContent));
+  $("liveNext").click();
+  check("Next board follows the other board", last("followStart").board.map((v) => v.toFixed(3)).join() === "0.781,0.139,0.938,0.417" && /board 2 of 2/.test($("status").textContent), JSON.stringify(last("followStart").board));
+  await sharp(AFTER_E5, seen(AFTER_E5), { seed: 42 });
+  check("what it shows starts a new list of moves (the other game's moves are not mixed in)", fenNow().startsWith(AFTER_E5) && $("moves").hidden, fenNow() + " | " + $("moves").textContent);
+  $("undo").click();
+  check("...so ← does not step into the other game", fenNow().startsWith(AFTER_E5));
+
+  // a stream that buffers for a moment
+  reply({ type: "page", site: null, locked: false, board: false, video: false });
+  await sleep(20);
+  check("a video with no picture for a moment (buffering) does not end Follow", $("auto").checked && F.mode === "video");
+  reply({ type: "page", site: null, locked: false, board: false, video: true });
+  await sleep(10);
+}
+
 reply({ type: "followError", error: "This video does not let other programs read its picture." });
 await sleep(10);
 check("a video that forbids reading stops Follow with an explanation", !$("auto").checked && /does not let/.test($("noteText").textContent) && last("followStop"));
@@ -449,9 +593,15 @@ await sleep(30);
 const vf = H.out.find((m) => m.type === "videoFrame" && m.id === 9);
 check("a frame is taken straight from the video, full size, as a JPEG", vf && vf.ok && vf.blob.type === "image/jpeg" && vf.size.join() === "1280,720" && draws.at(-1).slice(1).join() === "0,0,1280,720,0,0,1280,720", JSON.stringify(vf && vf.size) + " " + JSON.stringify(draws.at(-1) && draws.at(-1).slice(1)));
 check("the panel is never hidden for it (no blinking)", H.host.style.visibility !== "hidden");
-H.send({ type: "followStart", board: [0.25, 0.125, 0.75, 0.875] });
+H.send({ type: "videoFrame", id: 11, maxEdge: 640 });
+await sleep(30);
+check("a smaller frame can be asked for (enough to see whether a board is on screen)", H.out.find((m) => m.type === "videoFrame" && m.id === 11).size.join() === "640,360");
+H.send({ type: "followStart", board: [0.25, 0.125, 0.75, 0.875], mark: true });
+const mark = H.hw.document.querySelector("[data-pawnshot-mark]");
+check("the board that is followed is outlined on the page for a moment, exactly over it", !!mark && mark.style.left === "237px" && mark.style.top === "65px" && mark.style.width === "486px" && mark.style.height === "411px" && mark.style.pointerEvents === "none", mark && mark.style.cssText);
 await waitFor(() => H.out.some((m) => m.type === "followFrame"), 1500);
 const ff = H.out.find((m) => m.type === "followFrame");
+check("a sharp picture says which part of the video it shows", ff && ff.region.map((v) => v.toFixed(3)).join() === "0.220,0.080,0.780,0.920", JSON.stringify(ff && ff.region));
 check("Follow starts with one sharp picture of the board area, and its thumbnail", !!ff && ff.blob && ff.size.join() === "717,605" && ff.box.map((v) => v.toFixed(3)).join() === "0.054,0.054,0.946,0.946" && ff.px.length === 160 * 160 * 3 && ff.pxSize === 160, JSON.stringify(ff && { size: ff.size, box: ff.box, px: ff.px && ff.px.length }));
 H.send({ type: "followDone", gap: 0 });
 await sleep(700);
@@ -496,6 +646,16 @@ check("and a frame request on it fails cleanly (the panel then uses a screenshot
   S2.send({ type: "videoFrame", id: 1 });
   await sleep(20);
   check("a live camera or shared screen is not treated as a video (no frame, no Follow)", S2.out.some((m) => m.type === "page" && !m.video) && S2.out.some((m) => m.type === "videoFrame" && !m.ok));
+  // a stream that is buffering has no picture this instant, but it is still the video on the page
+  const S3 = hostPage("https://www.youtube.com/watch?v=live", "<video></video>");
+  const buf = S3.hw.document.querySelector("video");
+  Object.defineProperties(buf, { videoWidth: { value: 1280 }, videoHeight: { value: 720 }, readyState: { value: 1 } });
+  buf.getBoundingClientRect = () => ({ left: 0, top: 0, right: 960, bottom: 540, width: 960, height: 540 });
+  S3.send({ type: "hello" });
+  await sleep(10);
+  S3.send({ type: "videoFrame", id: 1 });
+  await sleep(20);
+  check("a video that is buffering still counts as the page's video (Follow is not dropped), though no frame can be had", S3.out.some((m) => m.type === "page" && m.video) && S3.out.some((m) => m.type === "videoFrame" && !m.ok));
 }
 H.send({ type: "summary", text: "Nf3  +0.41" });
 H.host.shadowRoot.querySelectorAll("button")[1].click(); // minimize

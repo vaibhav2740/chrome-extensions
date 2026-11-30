@@ -14,6 +14,7 @@ import {
 import { FREE_LIMITS, THEMES, followLeft, limitsFor, loadPremium, scansLeft, themeAllowed, useFollow, useScan } from './plan.js';
 import { createScanner } from './scanner/client.js';
 import { gridToPlacement, rotateGrid } from './scanner/core.js';
+import { checkBoard } from './scanner/grid.js';
 
 export { chesscomUrl, lichessUrl }; // handy for tests and other pages
 
@@ -421,6 +422,8 @@ function setPosition(rawFen, src, opts = {}) {
   if (game.isGameOver()) engine.stop(); else analyse();
   renderBoard();
   renderAnalysis();
+  renderMoves();
+  renderLive();
   return true;
 }
 
@@ -482,6 +485,8 @@ function applyLock() {
   }
   wasLocked = on;
   renderAnalysis();
+  renderMoves();
+  renderLive();
   updateFollowChip();
 }
 let wasLocked = false;
@@ -499,13 +504,13 @@ function updateFollowChip() {
 // Requests to the host page, answered by a message carrying the same id.
 const waits = new Map(); // `${answerType}:${id}` -> { resolve, timer }
 let nextId = 0;
-function ask(type, answerType, timeoutMs, onTimeout) {
+function ask(type, answerType, timeoutMs, onTimeout, extra = {}) {
   return new Promise((resolve) => {
     const id = ++nextId;
     const key = `${answerType}:${id}`;
     const timer = setTimeout(() => { if (waits.delete(key)) resolve(onTimeout); }, timeoutMs);
     waits.set(key, { resolve, timer });
-    parent.postMessage({ type, id, auto: false }, '*');
+    parent.postMessage({ ...extra, type, id, auto: false }, '*');
   });
 }
 function answered(d) {
@@ -522,8 +527,8 @@ function answered(d) {
 const captureTab = () => ask('capture', 'captured', 8000, { ok: false, error: 'The page did not answer. Paste a screenshot instead.' });
 // The board as the page's own data describes it, or null.
 const snapshotOnce = () => ask('snapshot', 'snapshot', 2500, null);
-// The current picture of the video on the page.
-const videoFrame = () => ask('videoFrame', 'videoFrame', 5000, { ok: false, error: 'The page did not answer.' });
+// The current picture of the video on the page (at most maxEdge pixels wide or tall).
+const videoFrame = (maxEdge = 1920) => ask('videoFrame', 'videoFrame', 5000, { ok: false, error: 'The page did not answer.' }, { maxEdge });
 
 function askSnapshot(auto) { // fire and forget: Follow polling on a chess site
   parent.postMessage({ type: 'snapshot', auto }, '*');
@@ -552,8 +557,15 @@ function onPage(info) {
   const lockChanged = !!info.locked !== !!page.locked || (info.locked && info.reason !== page.reason);
   page = { site: info.site || null, locked: !!info.locked, kind: info.kind || null, reason: info.reason || '', board: !!info.board, video: !!info.video };
   if (lockChanged) applyLock(); else updateFollowChip();
-  if (follow.mode === 'video' && !page.video) stopFollowing();
+  // A stream that is buffering or changing quality has no picture for a moment: only a video that stays away ends
+  // Follow.
+  clearTimeout(videoGone);
+  videoGone = null;
+  if (follow.mode === 'video' && !page.video) {
+    videoGone = setTimeout(() => { if (follow.mode === 'video' && !page.video) stopFollowing(); }, 20000);
+  }
 }
+let videoGone = null;
 
 function onShown(visible) {
   if (visible === shown) return;
@@ -677,7 +689,7 @@ async function readPicture(blob, crop = null) {
   countScan(out);
   if (fromVideo) {
     out.frameSize = fromVideo;
-    if (out.ok && out.result.pieces >= 3) rememberVideoBoard(out); // Follow then watches the selected area
+    if (out.ok && out.result.pieces >= 3) rememberVideoBoard(out, true); // Follow then watches the selected area
   }
   handleOutcome(out);
 }
@@ -741,7 +753,8 @@ function applyScan(out) {
     openEditor({ grid, flipped: black, turn, castle, weak });
     return;
   }
-  adopt({ grid, flipped: black, turn, castle, weak, src: `scanned from the ${out.source}`, unsure: res.orientationUnsure, verb: `Scanned from the ${out.source}`, video: out.source === 'video' });
+  const following = follow.mode === 'video' && out.source === 'video';
+  adopt({ grid, flipped: black, turn, castle, weak, src: `scanned from the ${out.source}`, unsure: res.orientationUnsure, verb: following ? 'Following the video' : `Scanned from the ${out.source}`, video: out.source === 'video' });
 }
 
 // Put a position on the board and say what it is.
@@ -752,6 +765,10 @@ function adopt({ grid, flipped: view, turn, castle, weak, src, unsure, verb, vid
   lastAutoFen = null;
   if (follow.mode !== 'video') stopFollowing();
   setPosition(fenFrom({ grid, turn, castle }), src, { scanWeak: weak });
+  if (follow.mode === 'video') { // what the video shows is now what the board shows, this way up
+    Object.assign(track, { live: curFen, liveLast: null, recent: [], black: view, unverified: 0 });
+    renderLive();
+  }
   const parts = [`${verb} · ${turn === 'w' ? 'White' : 'Black'} to move.`];
   if (unsure) parts.push('Not sure which side is at the bottom.');
   if (weak.size) parts.push(`${weak.size} uncertain square${weak.size > 1 ? 's' : ''} outlined.`);
@@ -778,20 +795,34 @@ function turnAround() {
 
 // ---------- Follow ----------
 // On chess.com and lichess: re-read the page's board data every 0.8 s (free).
-// On a video (Premium): the host watches the board area and, each time it settles after a change, sends a small
-// thumbnail (followTiles). Usually the move is found from that alone (video-track.js, about a millisecond). When it
-// is not clear, and in quiet moments to make sure, the panel asks for a sharp picture (followGrab) and reads it with
-// the neural reader (followFrame). Moves are played as moves, so turn, castling and the move list (← / →) stay right;
-// moves that came too fast to see one by one are filled in (findLine).
+// On a video: the host watches the board area and, each time it settles after a change, sends a small thumbnail
+// (followTiles). Usually the move is found from that alone (video-track.js, about a millisecond). When it is not
+// clear, and in quiet moments to make sure, the panel asks for a sharp picture (followGrab) and reads it with the
+// neural reader (followFrame). Moves are played as moves, so turn, castling and the move list stay right; moves that
+// came too fast to see one by one are filled in (findLine).
+//
+// A broadcast does not show the board all the time. Follow is in one of these states:
+//   start  finding the board in the video for the first time
+//   watch  a board with a game on it is being followed
+//   empty  the board is there but has no pieces yet: waiting for the game (the host still watches the area)
+//   seek   no board where it was (a camera view, an interview, another layout): the whole picture is looked at about
+//          once a second, without the reader, until a drawn board is on screen again
 
-const follow = { mode: null, board: null, fails: 0, relocating: false };
+const follow = { mode: null, board: null, fails: 0, relocating: false, state: null, gridless: false, others: [], pick: 0, warned: false };
+const PRESENT = 28; // of the 49 points where four squares meet: with fewer in the thumbnail, the board is not there
+const SEEK_EDGE = 1280; // pictures looked at while the board is off screen are at most this wide
+
+function setFollowState(state) {
+  follow.state = state;
+  renderLive();
+}
 
 // What the video shows now ("live"), which is not always what the board here shows: the person may be looking back
 // with ←. Thumbnails are compared with `ref`, a thumbnail of the live position; `box` is where the board is in it.
 const track = {
-  live: null, liveLast: null, recent: [], black: null, trust: 0,
+  live: null, liveLast: null, recent: [], black: null, trust: 0, fresh: false, emptied: false,
   ref: null, refFen: null, box: null, size: REGION,
-  unverified: 0, timer: null, asked: 0, reading: false, pending: null,
+  unverified: 0, timer: null, asked: 0, reading: false, pending: null, moved: 0,
 };
 function resetPicture() { // the board moved in the video, or Follow stopped: the old thumbnail means nothing now
   clearTimeout(track.timer);
@@ -799,11 +830,12 @@ function resetPicture() { // the board moved in the video, or Follow stopped: th
 }
 function resetTrack() {
   resetPicture();
-  Object.assign(track, { live: null, liveLast: null, recent: [], black: null, reading: false, trust: 0 });
+  Object.assign(track, { live: null, liveLast: null, recent: [], black: null, reading: false, trust: 0, fresh: false, emptied: false, moved: 0 });
 }
 const sameSpot = (a, b) => !!a && !!b && a.split(' ').slice(0, 3).join(' ') === b.split(' ').slice(0, 3).join(' ');
 const liveFen = () => track.live || curFen;
 const atLive = () => !track.live || sameSpot(curFen, track.live);
+const START_PLACEMENT = START.split(' ')[0];
 
 function askFrame() {
   if (track.asked && Date.now() - track.asked < 4000) return; // asked already (and ask again if it got lost)
@@ -816,6 +848,7 @@ function askFrame() {
 function playLive(moves, weak = null) {
   if (!moves.length) return;
   const showing = atLive();
+  const last = moves[moves.length - 1];
   if (showing) {
     let fen = curFen, lm = lastMove;
     for (const m of moves) { history.push({ fen, lastMove: lm }); fen = m.fen; lm = { from: m.from, to: m.to }; }
@@ -826,28 +859,32 @@ function playLive(moves, weak = null) {
     for (const m of moves) future.unshift({ fen: m.fen, lastMove: { from: m.from, to: m.to } });
     setStatus(`Video: ${moves.map((m) => m.san).join(' ')}. Press → to catch up.`);
   }
-  const last = moves[moves.length - 1];
   track.live = showing ? curFen : last.fen;
   track.liveLast = { from: last.from, to: last.to };
   track.recent = track.recent.concat(moves.map((m) => ({ from: m.from, to: m.to }))).slice(-2);
+  if (!showing) { renderMoves(); renderLive(); }
 }
 
 // A position that is not a few moves on from the last one (the video cut to another game, or jumped).
-function jumpLive(fen, weak) {
+// fresh: a new game (the starting position, or another board): the moves so far are not part of it.
+function jumpLive(fen, weak, fresh = false) {
   if (atLive()) {
-    if (curFen) history.push({ fen: curFen, lastMove });
+    if (fresh) history = [];
+    else if (curFen) history.push({ fen: curFen, lastMove });
     future = [];
     $('turn').value = 'auto';
     flipped = track.black;
-    setPosition(fen, 'from the video', { scanWeak: weak && weak.size ? weak : null });
+    setPosition(fen, fresh ? 'video: new game' : 'from the video', { scanWeak: weak && weak.size ? weak : null });
     track.live = curFen;
   } else {
     track.live = fen;
+    renderLive();
   }
   track.liveLast = null;
   track.recent = [];
 }
 
+const boxFractions = (b, size) => [b[0] / size[0], b[1] / size[1], b[2] / size[0], b[3] / size[1]].map((v) => Math.max(0, Math.min(1, v)));
 function videoBoardOf(out) {
   const r = out && out.result;
   const size = (out && out.frameSize) || (r && r.imageSize);
@@ -856,46 +893,123 @@ function videoBoardOf(out) {
   const b = [Math.min(...xs) / size[0], Math.min(...ys) / size[1], Math.max(...xs) / size[0], Math.max(...ys) / size[1]];
   return b.every((v) => Number.isFinite(v)) && b[2] - b[0] > 0.05 && b[3] - b[1] > 0.05 ? b.map((v) => Math.max(0, Math.min(1, v))) : null;
 }
+// Every drawn board the reader saw in the picture, as fractions of it.
+function otherBoards(out) {
+  const r = out && out.result;
+  const size = (out && out.frameSize) || (r && r.imageSize);
+  return r && size && Array.isArray(r.boards) ? r.boards.map((b) => boxFractions(b, size)) : [];
+}
+const shareOf = (a, b) => { // how much two boxes overlap, as a share of the smaller one
+  const w = Math.min(a[2], b[2]) - Math.max(a[0], b[0]), h = Math.min(a[3], b[3]) - Math.max(a[1], b[1]);
+  return w > 0 && h > 0 ? (w * h) / Math.min((a[2] - a[0]) * (a[3] - a[1]), (b[2] - b[0]) * (b[3] - b[1])) : 0;
+};
 
 let videoBoard = null; // where the board was in the last video frame read, as fractions of the frame
+let videoBoardAt = 0; // ...when that was
+let videoBoardPicked = false; // ...and whether the person pointed it out (Select board…)
+let videoBoardGridless = false; // ...and whether it took the locator network to find it (not a plain drawn board)
+let videoBoards = []; // ...and every drawn board that frame had
 let shotFrame = null; // the size of the video frame `lastShot` is, when it is one (Select board… then follows that area)
-function rememberVideoBoard(out) {
+function rememberVideoBoard(out, picked = false) {
   videoBoard = videoBoardOf(out);
-  if (follow.mode === 'video' && videoBoard) { resetPicture(); parent.postMessage({ type: 'followStart', board: videoBoard }, '*'); }
+  videoBoardAt = Date.now();
+  videoBoardPicked = picked;
+  videoBoardGridless = !!out.result && out.result.found !== 'grid';
+  videoBoards = picked ? [] : otherBoards(out); // a hand-picked part of the frame says nothing about the rest
+  if (follow.mode === 'video' && videoBoard) {
+    follow.others = videoBoards;
+    follow.pick = Math.max(0, follow.others.findIndex((b) => shareOf(b, videoBoard) > 0.5));
+    watchBoard(videoBoard, videoBoardGridless); // adopt() puts the position on the board and tells the tracker
+  }
+}
+
+// Tell the host which part of the video to watch from now on (and to outline it for a moment).
+function watchBoard(board, gridless = false) {
+  videoBoard = board;
+  follow.board = board;
+  follow.gridless = gridless;
+  clearTimeout(seek.timer);
+  resetPicture();
+  setFollowState('watch');
+  parent.postMessage({ type: 'followStart', board, mark: true }, '*');
 }
 
 async function startVideoFollow() {
   follow.mode = 'video'; // first, so reading the first position does not switch Follow off again
-  follow.fails = 0;
+  Object.assign(follow, { fails: 0, others: [], pick: 0, gridless: false, board: null });
   resetTrack();
-  if (!videoBoard) {
+  setFollowState('start');
+  // A board read by Snapshot a moment ago (then "Follow video") or pointed out by hand is where to start. Anything
+  // else may be from another video by now, so look again: switching Follow off and on always starts afresh.
+  const recent = videoBoard && Date.now() - videoBoardAt < (videoBoardPicked ? 10 * 60000 : 30000);
+  if (recent) {
+    follow.gridless = videoBoardGridless;
+    follow.others = videoBoards;
+    follow.pick = Math.max(0, follow.others.findIndex((b) => shareOf(b, videoBoard) > 0.5));
+  } else {
+    videoBoard = null;
     setBusy(true, 'Finding the board…');
     const out = await readVideo();
     setBusy(false);
     if (!$('auto').checked || follow.mode !== 'video') return;
-    if (!out || !out.ok || out.result.pieces < 3) {
+    if (out && out.kind === 'cancelled') { stopFollowing(); return; }
+    if (!out) {
       stopFollowing();
-      if (out && out.blob) { lastShot = out.blob; shotFrame = out.frameSize || null; }
-      // a small board inside a busy picture (a tournament broadcast) is easier to find when it is pointed out
-      const actions = lastShot && shotFrame ? [{ label: 'Select board…', run: openCrop }] : [];
-      showNote({ kind: 'err', text: 'No chess board found in the video right now. Pause on a board and try again, or select it.', actions });
+      showNote({ kind: 'err', text: 'The video picture could not be read right now. Try again in a moment.' });
+      return;
+    }
+    if (out.blob) { lastShot = out.blob; shotFrame = out.frameSize || null; }
+    const res = out.ok && out.result;
+    const select = lastShot && shotFrame ? [{ label: 'Select board…', run: openCrop }] : [];
+    if (!res || res.pieces < 3) {
+      // No game on screen right now (a camera view, a title card, a board with no pieces yet): stay on and start by
+      // itself when there is one. A board drawn in an unusual way can still be pointed out.
+      const board = res && res.found === 'grid' ? videoBoardOf(out) : null;
+      if (board) {
+        follow.others = otherBoards(out);
+        watchBoard(board, false);
+        showNote({ kind: 'info', text: 'The board in the video has no pieces yet. Pawnshot starts by itself when the game does.' });
+      } else {
+        startSeek();
+        showNote({ kind: 'info', text: 'No chess board in the video right now. Pawnshot keeps watching and starts by itself when one appears.', actions: select });
+      }
       return;
     }
     videoBoard = videoBoardOf(out);
-    handleOutcome(out);
+    videoBoardPicked = false;
+    follow.gridless = videoBoardGridless = res.found !== 'grid';
+    follow.others = videoBoards = otherBoards(out);
+    follow.pick = 0;
     if (!videoBoard) { stopFollowing(); return; }
+    // A picture caught in the middle of a move can show an impossible position. It is not worth opening the editor
+    // for: the next look, a moment later, reads the real one.
+    const grid = res.bottom === 'black' ? rotateGrid(res.grid) : res.grid;
+    if (!checkPosition(grid, guessTurn(grid))) applyScan(out);
   }
-  follow.board = videoBoard;
   track.live = curFen;
   track.black = flipped;
-  parent.postMessage({ type: 'followStart', board: videoBoard }, '*');
-  setStatus('Following the video. Moves on the board update by themselves; ← and → step through them.');
+  watchBoard(videoBoard, follow.gridless);
+  setStatus('Following the video. Moves appear by themselves; ← and → step through them.');
+}
+
+// Is the board still in the thumbnail, and does it have pieces on it? (Only for a board found by its grid.)
+function boardInThumb(d) {
+  if (follow.gridless || !track.box) return null;
+  const n = d.size || REGION;
+  try { return checkBoard({ width: n, height: n, data: d.px, channels: 3 }, track.box); } catch (e) { return null; }
 }
 
 // A thumbnail of the board after it changed: find the move from it, or ask for a sharp picture.
 function onFollowTiles(d) {
   if (follow.mode !== 'video' || !d.px || busy || page.locked || editor.isOpen() || cropSheet.isOpen()) return;
+  if (follow.state === 'seek' || follow.state === 'start') return; // the old place means nothing now
   if (track.reading) { track.pending = d; return; } // looked at once the sharp picture is read
+  const seen = boardInThumb(d);
+  if (seen && seen.corners < PRESENT) { startSeek(); return; } // the video cut away from the board
+  if (follow.state === 'empty') {
+    if (!seen || seen.filled >= 3) askFrame(); // pieces have appeared
+    return;
+  }
   const fen = liveFen();
   if (!track.ref || !track.box || !sameSpot(track.refFen, fen)) { askFrame(); return; }
   let r;
@@ -920,12 +1034,15 @@ function onFollowTiles(d) {
 async function onFollowFrame(d) {
   track.asked = 0;
   const done = (gap = 0) => parent.postMessage({ type: 'followDone', gap }, '*');
-  if (follow.mode !== 'video' || busy || page.locked || editor.isOpen() || cropSheet.isOpen() || !d.blob) { done(); return; }
+  const idle = follow.mode !== 'video' || follow.state === 'seek' || follow.state === 'start';
+  if (idle || busy || page.locked || editor.isOpen() || cropSheet.isOpen() || !d.blob) { done(); return; }
   track.reading = true;
   const t0 = Date.now();
   const size = d.size || [1, 1];
   const box = Array.isArray(d.box) ? [d.box[0] * size[0], d.box[1] * size[1], d.box[2] * size[0], d.box[3] * size[1]] : null;
-  const out = await flow.scanBlob(d.blob, null, 'video', box ? { box } : {});
+  // A board found by its grid is only ever read where the grid is: if the video has cut to something else, the
+  // reader is not even run, and nothing can be misread as a position.
+  const out = await flow.scanBlob(d.blob, null, 'video', { ...(box ? { box } : {}), gridOnly: !follow.gridless });
   // a slow computer rests a little between reads (half as long as a read took)
   done(Math.min(2000, Math.round((Date.now() - t0) / 2)));
   track.reading = false;
@@ -935,26 +1052,65 @@ async function onFollowFrame(d) {
   if (p && follow.mode === 'video') onFollowTiles(p);
 }
 
+// Where the board is in the thumbnail that came with a sharp picture, from where the reader found its grid there.
+function exactBox(res, d) {
+  if (!d || !d.px || !d.size || !res.corners || res.found !== 'grid') return null;
+  const n = d.pxSize || REGION, kx = n / d.size[0], ky = n / d.size[1];
+  const xs = res.corners.map((p) => p[0]), ys = res.corners.map((p) => p[1]);
+  const x = Math.min(...xs) * kx, y = Math.min(...ys) * ky;
+  return { x, y, w: Math.max(...xs) * kx - x, h: Math.max(...ys) * ky - y };
+}
+
+// The board has shifted inside the watched area (the video's layout moved a little): watch its new place, so it
+// stays in the middle of the thumbnails. -> true when the host was told (a new sharp picture follows).
+function recentre(res, d) {
+  if (res.found !== 'grid' || !res.corners || !d || !d.size || !Array.isArray(d.region) || !follow.board) return false;
+  if (Date.now() - track.moved < 10000) return false; // at most now and then: never a loop
+  const [rx0, ry0, rx1, ry1] = d.region;
+  const xs = res.corners.map((p) => p[0] / d.size[0]), ys = res.corners.map((p) => p[1] / d.size[1]);
+  const b = [rx0 + Math.min(...xs) * (rx1 - rx0), ry0 + Math.min(...ys) * (ry1 - ry0), rx0 + Math.max(...xs) * (rx1 - rx0), ry0 + Math.max(...ys) * (ry1 - ry0)];
+  const w = follow.board[2] - follow.board[0], h = follow.board[3] - follow.board[1];
+  const off = Math.max(Math.abs(b[0] - follow.board[0]) / w, Math.abs(b[2] - follow.board[2]) / w, Math.abs(b[1] - follow.board[1]) / h, Math.abs(b[3] - follow.board[3]) / h);
+  if (!(off > 0.02) || !b.every((v) => Number.isFinite(v))) return false;
+  track.moved = Date.now();
+  watchBoard(b.map((v) => Math.max(0, Math.min(1, v))), false);
+  return true;
+}
+
 // What the neural reader saw in a sharp picture of the board area.
 function followResult(out, d = null) {
   const res = out.ok && out.result;
-  if (!res || res.pieces < 3 || res.confidence < 0.5) { followMiss(); return; }
-  // keep the way up the board already has unless the picture is sure
-  const black = res.orientationUnsure ? (track.black == null ? flipped : track.black) : res.bottom === 'black';
-  const grid = black ? rotateGrid(res.grid) : res.grid;
-  const weak = weakSquares(res, black);
-  const placement = gridToPlacement(grid);
+  if (!res) { followMiss(); return; }
+  if (res.found === 'none') { startSeek(); return; } // no board where it was
+  if (res.found === 'grid' && res.pieces < 3) { waitForGame(res, d); return; } // an empty board
+  if (res.pieces < 3 || res.confidence < 0.5) { followMiss(); return; }
   follow.fails = 0;
-  track.black = black;
+  if (follow.warned) { follow.warned = false; hideNote(); }
+  if (follow.state !== 'watch') setFollowState('watch');
+  const shifted = recentre(res, d);
+
+  // Which side is at the bottom. A game does not turn around between two moves, so the way the board has been is
+  // tried first; the reader's own answer (when it is sure and differs) only wins if the position then follows on.
+  const cur = track.black == null ? flipped : track.black;
+  const read = res.bottom === 'black';
+  const view = (black) => {
+    const grid = black ? rotateGrid(res.grid) : res.grid;
+    return { black, grid, placement: gridToPlacement(grid), weak: weakSquares(res, black) };
+  };
+  const ways = (res.orientationUnsure || read === cur ? [cur] : [cur, read]).map(view);
+
   // From now on, thumbnails are compared with this picture's, on a grid lined up with the board exactly.
-  const settle = () => {
+  const settle = (v) => {
     track.unverified = 0;
+    track.black = v.black;
     clearTimeout(track.timer);
-    if (!d || !d.px) return;
+    if (shifted || !d || !d.px) return;
     const n = d.pxSize || REGION;
     const b = Array.isArray(d.box) ? d.box : [0.05, 0.05, 0.95, 0.95];
     const guess = { x: b[0] * n, y: b[1] * n, w: (b[2] - b[0]) * n, h: (b[3] - b[1]) * n };
-    try { track.box = alignBoard(d.px, n, placement, black, guess); } catch (e) { track.box = guess; }
+    const exact = exactBox(res, d);
+    if (exact) track.box = exact;
+    else { try { track.box = alignBoard(d.px, n, v.placement, v.black, guess); } catch (e) { track.box = guess; } }
     track.ref = d.px;
     track.refFen = liveFen();
     track.size = n;
@@ -965,16 +1121,23 @@ function followResult(out, d = null) {
       parent.postMessage({ type: 'followBox', box: f }, '*');
     }
   };
+
   const fen = liveFen();
-  if (fen && placement === fen.split(' ')[0]) { // the quick look was right (or only a highlight or an arrow changed)
+  const fresh = track.fresh; // another board was chosen: whatever it shows starts a new list of moves
+  track.fresh = false;
+  // The board was cleared and now shows the starting position: the next game, not a step back to the first move.
+  const reset = track.emptied && ways.some((v) => v.placement === START_PLACEMENT);
+  track.emptied = false;
+  const same = !fresh && fen && ways.find((v) => v.placement === fen.split(' ')[0]);
+  if (same) { // the quick look was right (or only a highlight or an arrow changed)
     if (track.unverified) track.trust++;
-    settle();
+    settle(same);
     return;
   }
   if (track.unverified) track.trust = 0; // the quick look got something wrong: check it more often again
   // Moves the quick look found but the reader does not confirm: take them back and work out the line again.
   let base = fen;
-  if (track.unverified && atLive() && history.length >= track.unverified) {
+  if (!fresh && track.unverified && atLive() && history.length >= track.unverified) {
     const back = history.splice(history.length - track.unverified);
     future = [];
     setPosition(back[0].fen, 'video: corrected', { lastMove: back[0].lastMove });
@@ -983,52 +1146,120 @@ function followResult(out, d = null) {
     track.liveLast = back[0].lastMove;
     track.recent = [];
   }
-  const line = base && findLine(base, placement, { maxPly: 4, prior: track.recent });
-  if (line) {
-    if (atLive()) flipped = black;
-    playLive(line.moves, weak);
-    settle();
+  for (const v of fresh ? [] : ways) {
+    const line = base && findLine(base, v.placement, { maxPly: 4, prior: track.recent });
+    if (!line) continue;
+    if (atLive()) flipped = v.black;
+    track.black = v.black;
+    playLive(line.moves, v.weak);
+    settle(v);
     return;
   }
   // back to a position of a few moves ago: the presenter stepping back through the moves, or a takeback
-  if (atLive()) {
-    const k = [...history].reverse().slice(0, 12).findIndex((h) => h.fen.split(' ')[0] === placement);
-    if (k >= 0) {
+  if (!fresh && !reset && atLive()) {
+    for (const v of ways) {
+      const k = [...history].reverse().slice(0, 12).findIndex((h) => h.fen.split(' ')[0] === v.placement);
+      if (k < 0) continue;
       for (let i = 0; i <= k; i++) { future.push({ fen: curFen, lastMove }); const h = history.pop(); curFen = h.fen; lastMove = h.lastMove; }
       const fenNow = curFen;
       setPosition(fenNow, 'video: back', { lastMove });
       track.live = curFen;
       track.liveLast = lastMove;
       track.recent = [];
-      settle();
+      settle(v);
       return;
     }
   }
   // not a few moves away: the video jumped, or a misread. Only take it if it is a real position and fairly sure.
-  const turn = guessTurn(grid);
-  if (checkPosition(grid, turn) || weak.size > 3) { followMiss(); return; }
-  jumpLive(fenFrom({ grid, turn, castle: homeCastling(grid) }), weak);
-  settle();
+  const v = view(res.orientationUnsure ? cur : read);
+  const turn = guessTurn(v.grid);
+  if (checkPosition(v.grid, turn) || v.weak.size > 3) { followMiss(); return; }
+  track.black = v.black;
+  jumpLive(fenFrom({ grid: v.grid, turn, castle: homeCastling(v.grid) }), v.weak, fresh || v.placement === START_PLACEMENT);
+  settle(v);
 }
 
-// The board area no longer reads well: after a few misses look for the board in the whole frame again.
+// The board is there but empty: nothing to read until pieces appear (the host still watches the area).
+function waitForGame(res, d) {
+  follow.fails = 0;
+  clearTimeout(track.timer);
+  Object.assign(track, { ref: null, refFen: null, unverified: 0, timer: null });
+  const exact = exactBox(res, d);
+  if (exact) { track.box = exact; track.size = d.pxSize || REGION; }
+  track.emptied = true;
+  if (follow.state !== 'empty') setFollowState('empty');
+}
+
+// ---- the board is off screen: look for a drawn board in the whole picture, without the reader ----
+const seek = { timer: null, n: 0 };
+const seekGap = () => Math.round((seek.n < 30 ? 1000 : 2000) * (weakDevice() ? 1.6 : 1));
+function startSeek() {
+  if (follow.mode !== 'video') return;
+  if (follow.state !== 'seek') {
+    seek.n = 0;
+    parent.postMessage({ type: 'followStop' }, '*'); // nothing to watch where the board was
+    resetPicture();
+    setFollowState('seek');
+  }
+  clearTimeout(seek.timer);
+  seek.timer = setTimeout(seekOnce, 350);
+}
+
+async function seekOnce() {
+  seek.timer = null;
+  const seeking = () => follow.mode === 'video' && follow.state === 'seek';
+  const again = () => { if (seeking()) { clearTimeout(seek.timer); seek.timer = setTimeout(seekOnce, seekGap()); } };
+  if (!seeking()) return;
+  if (busy || page.locked || !shown || document.hidden || editor.isOpen() || cropSheet.isOpen()) { again(); return; }
+  const v = await videoFrame(SEEK_EDGE);
+  if (!seeking()) return;
+  if (v.locked) { onPage({ ...page, locked: true, reason: v.error }); return; }
+  if (!v.ok || !v.blob) { again(); return; }
+  const found = await flow.locate(v.blob);
+  if (!seeking()) return;
+  seek.n++;
+  const size = found.imageSize || v.size;
+  const boards = found.ok && size ? found.boards.map((b) => boxFractions(b.box, size)).filter((b) => b[2] - b[0] > 0.05) : [];
+  if (!boards.length) { again(); return; }
+  // the board that was followed, if one is about where it was; otherwise the clearest, largest one
+  let k = follow.board ? boards.findIndex((b) => shareOf(b, follow.board) > 0.5) : -1;
+  if (k < 0) k = 0;
+  follow.others = boards;
+  follow.pick = k;
+  watchBoard(boards[k], false); // the host sends a sharp picture, and the reader says what the board shows
+}
+
+// The video shows several boards: follow the next one.
+function nextBoard() {
+  if (follow.mode !== 'video' || follow.others.length < 2 || page.locked) return;
+  follow.pick = (follow.pick + 1) % follow.others.length;
+  follow.fails = 0;
+  track.fresh = true;
+  track.black = null;
+  watchBoard(follow.others[follow.pick], false);
+  setStatus(`Following board ${follow.pick + 1} of ${follow.others.length} in the video.`);
+}
+
+// The board area no longer reads well. A board that needed the locator network is looked for again in the whole
+// frame after a few misses; a board found by its grid is still there (it is only covered or mid-move), so wait.
 async function followMiss() {
   follow.fails++;
-  if (follow.fails === 3 && !follow.relocating) {
+  if (follow.fails === 3 && follow.gridless && !follow.relocating) {
     follow.relocating = true;
     const out = await readVideo();
     follow.relocating = false;
     if (follow.mode !== 'video') return;
     if (out && out.ok && out.result.pieces >= 3) {
       const b = videoBoardOf(out);
-      if (b) { videoBoard = b; follow.board = b; resetPicture(); parent.postMessage({ type: 'followStart', board: b }, '*'); }
+      if (b) watchBoard(b, out.result.found !== 'grid');
       follow.fails = 0;
       followResult(out);
       return;
     }
   }
   if (follow.fails === 6) {
-    showNote({ kind: 'warn', text: 'Lost the board in the video. Following keeps looking; press Snapshot to find it now.' });
+    follow.warned = true;
+    showNote({ kind: 'warn', text: 'The board in the video is hard to read right now. Following keeps trying; press Snapshot to read it now.' });
   }
 }
 
@@ -1042,12 +1273,31 @@ function stopVideoFollow() {
   if (follow.mode === 'video') parent.postMessage({ type: 'followStop' }, '*');
   follow.mode = null;
   follow.fails = 0;
+  follow.others = [];
+  clearTimeout(seek.timer);
+  seek.timer = null;
   resetTrack();
   clearInterval(followClock);
   followClock = null;
+  setFollowState(null);
 }
 
-// The free plan follows videos for FREE_LIMITS.followMinutes a day (counted only while the panel is on screen).
+// Back to what the video shows now, after looking back through the moves.
+function catchUp() {
+  if (follow.mode !== 'video' || !track.live || atLive() || page.locked) return;
+  const line = timeline();
+  let k = -1;
+  for (let i = line.length - 1; i >= 0 && k < 0; i--) if (sameSpot(line[i].fen, track.live)) k = i;
+  if (k >= 0) { goTo(k); return; }
+  history.push({ fen: curFen, lastMove });
+  future = [];
+  $('turn').value = 'auto';
+  setPosition(track.live, 'video: caught up', { lastMove: track.liveLast });
+  track.live = curFen;
+}
+
+// The free plan follows videos for FREE_LIMITS.followMinutes a day (counted only while the panel is on screen and a
+// game is actually being followed: waiting for a board costs nothing).
 let followClock = null;
 async function startFreeFollow() {
   if (premium) { startVideoFollow(); return; }
@@ -1057,14 +1307,14 @@ async function startFreeFollow() {
   if (!$('auto').checked) return;
   await startVideoFollow();
   if (follow.mode !== 'video') return;
-  setStatus(`Following the video. Free plan: ${Math.ceil(followMs / 60000)} min of Follow left today.`);
+  if (follow.state === 'watch') setStatus(`Following the video. Free plan: ${Math.ceil(followMs / 60000)} min of Follow left today.`);
   let tick = Date.now();
   clearInterval(followClock);
   followClock = setInterval(async () => {
     const now = Date.now(), ms = now - tick;
     tick = now;
     if (follow.mode !== 'video' || premium) { clearInterval(followClock); followClock = null; return; }
-    if (!shown || document.hidden) return;
+    if (!shown || document.hidden || follow.state !== 'watch') return;
     followMs = await useFollow(false, ms);
     updatePlanText();
     if (followMs <= 0) {
@@ -1092,6 +1342,114 @@ $('auto').onchange = () => {
     setStatus('Nothing to follow here. Follow works on chess.com and lichess boards, and on videos.');
   }
 };
+
+// ---------- the Follow strip and the list of moves ----------
+
+// Every position there is to step through: the ones before the board's, the board's, and the ones after.
+const timeline = () => [...history, { fen: curFen, lastMove }, ...[...future].reverse()];
+
+function goTo(i) {
+  if (page.locked || editor.isOpen()) return;
+  const line = timeline();
+  if (i < 0 || i >= line.length || i === history.length) return;
+  history = line.slice(0, i);
+  future = line.slice(i + 1).reverse();
+  $('turn').value = 'auto';
+  setPosition(line[i].fen, 'move list', { lastMove: line[i].lastMove });
+}
+
+// What a step is called ("Nf3"), or null when the two positions are not one move apart (a scan, an edit, a jump).
+const sanCache = new Map();
+function stepSan(prev, next) {
+  if (!prev || !next || !next.lastMove) return null;
+  const key = `${prev.fen}|${next.fen}`;
+  if (sanCache.has(key)) return sanCache.get(key);
+  const want = next.fen.split(' ')[0];
+  let found = null;
+  const f = prev.fen.split(' ');
+  // either side may have moved here (the turn is often a guess), so try the position both ways
+  for (const turn of [f[1], f[1] === 'w' ? 'b' : 'w']) {
+    if (found) break;
+    let g;
+    try { g = new Chess([f[0], turn, f[2], turn === f[1] ? f[3] : '-', f[4], f[5]].join(' ')); } catch (e) { continue; }
+    for (const m of g.moves({ verbose: true })) {
+      if (m.from !== next.lastMove.from || m.to !== next.lastMove.to || m.after.split(' ')[0] !== want) continue;
+      found = { san: m.san, white: turn === 'w', no: +f[5] || 1 };
+      break;
+    }
+  }
+  if (sanCache.size > 4000) sanCache.clear();
+  sanCache.set(key, found);
+  return found;
+}
+
+function renderMoves() {
+  const box = $('moves');
+  const line = curFen ? timeline() : [];
+  const steps = line.map((p, i) => (i ? stepSan(line[i - 1], p) : null));
+  if (!steps.some(Boolean) || page.locked) { box.hidden = true; box.textContent = ''; return; }
+  const cur = history.length;
+  const live = follow.mode === 'video' && track.live && !atLive() ? line.findLastIndex((p) => sameSpot(p.fen, track.live)) : -1;
+  box.textContent = '';
+  const chip = (i, text, cls) => {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'mv' + (cls ? ' ' + cls : '') + (i === cur ? ' on' : '') + (i === live ? ' live' : '');
+    b.dataset.i = String(i);
+    b.textContent = text;
+    if (i === cur) b.setAttribute('aria-current', 'true');
+    box.appendChild(b);
+    return b;
+  };
+  const label = (text, cls) => { const s = document.createElement('span'); s.className = cls; s.textContent = text; box.appendChild(s); };
+  let current = chip(0, 'Start', 'start');
+  for (let i = 1; i < line.length; i++) {
+    const s = steps[i];
+    let b;
+    if (!s) {
+      // not a move from the position before: the list starts again from here
+      label('·', 'gap');
+      b = chip(i, 'Position', 'start');
+    } else {
+      if (s.white) label(`${s.no}.`, 'no');
+      else if (!steps[i - 1] || !steps[i - 1].white) label(`${s.no}…`, 'no');
+      b = chip(i, s.san, '');
+    }
+    if (i === cur) current = b;
+  }
+  box.hidden = false;
+  // keep the move on the board in view (scrolls only this strip, never the page)
+  box.scrollLeft = Math.max(0, current.offsetLeft - (box.clientWidth - current.offsetWidth) / 2);
+}
+
+function renderLive() {
+  const el = $('live');
+  const on = follow.mode === 'video' && !!follow.state && !page.locked;
+  el.hidden = !on;
+  if (!on) return;
+  const behind = follow.state === 'watch' && !atLive();
+  let cls = 'ok', text = 'Live · in step with the video';
+  if (follow.state === 'start') { cls = 'busy'; text = 'Finding the board…'; }
+  else if (follow.state === 'seek') { cls = 'wait'; text = 'No board on screen · watching for it'; }
+  else if (follow.state === 'empty') { cls = 'wait'; text = 'Empty board · waiting for the game'; }
+  else if (behind) {
+    const n = future.length;
+    cls = 'behind';
+    text = n ? `${n} move${n === 1 ? '' : 's'} behind the video` : 'Behind the video';
+  }
+  el.className = `live ${cls}`;
+  $('liveText').textContent = text;
+  $('liveCatch').hidden = !behind;
+  $('liveNext').hidden = follow.others.length < 2 || follow.state === 'start';
+  $('liveNext').title = `The video shows ${follow.others.length} boards: follow the next one`;
+}
+
+$('moves').addEventListener('click', (e) => {
+  const b = e.target && e.target.closest ? e.target.closest('button.mv') : null;
+  if (b) goTo(+b.dataset.i);
+});
+$('liveCatch').onclick = catchUp;
+$('liveNext').onclick = nextBoard;
 
 // ---------- editing the position ----------
 
@@ -1296,4 +1654,4 @@ function reportHeight() {
 reportHeight();
 if (typeof ResizeObserver === 'function') new ResizeObserver(reportHeight).observe(document.body);
 
-window.__panel = { editor, cropSheet, flow, follow, track }; // for the offline tests; invisible to web pages (extension origin)
+window.__panel = { editor, cropSheet, flow, follow, track, seek }; // for the offline tests; invisible to web pages (extension origin)

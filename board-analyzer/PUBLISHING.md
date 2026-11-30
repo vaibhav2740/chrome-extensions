@@ -69,8 +69,10 @@ next check. For testing features without a key, the settings page of an **unpack
 
 One-time developer registration fee: **$5** (done). Edge Add-ons is free to publish on.
 
-**Package:** `npm test` (every suite must pass), then `npm run pack` → `../pawnshot-2.0.1.zip` (~35 MB). Upload it to
-replace the draft's 2.0.0: 2.0.1 drops the unused Lemon Squeezy permission and has the store-style icon.
+**Package:** `npm test` (every suite must pass), then `npm run pack` → `../pawnshot-2.1.0.zip` (~35 MB). Upload it to
+replace the draft: 2.0.1 dropped the unused Lemon Squeezy permission and got the store-style icon; 2.1.0 finds the
+board in a video by its grid (webcams and filmed boards no longer get into the read), copes with broadcasts that cut
+away from the board, and adds the Follow strip and the move list.
 
 **Store listing:**
 
@@ -214,8 +216,16 @@ These can only be checked in a real browser, which I don't drive for you:
 - **Follow video, blitz and bullet**: a streamer's screen with a big board, for a few minutes. Count missed or wrong
   moves. A wrong move should fix itself within a few seconds (the reader double-checks in quiet moments). Note
   whether the laptop gets hot. Send me what goes wrong, with the time in the video.
-- **Small board in a broadcast**: on a tournament stream with the board small among the cameras, if Follow says no
-  board was found, press Snapshot, then **Select board** and draw the box. Follow should then watch that area.
+- **Commentary video with a webcam** (the case that used to go wrong): turn Follow on at the starting position. A
+  green outline should flash exactly around the board in the video, the strip should say "Live", and the panel
+  should show the starting position.
+- **Broadcast with a filmed board and a small diagram**: a tournament stream. Follow should outline the drawn
+  diagram, not the real board. When the stream cuts to the players the strip should say "No board on screen" and the
+  position should stay; when the diagram is back it should say "Live" again and fill in the moves. With two diagrams
+  on screen, **Next board** should switch between them. If a diagram is never found, send me a screenshot of it
+  (that board style needs adding to the tests); meanwhile Snapshot → **Select board** still works.
+- **Move list**: click a move in the list while the video goes on: the strip should count "N moves behind" and
+  **Catch up** should return to the video's position.
 - **Free minutes**: on the free plan, Follow a video and check that the plan line counts down and that Follow stops
   with the Premium sheet when the 10 minutes are used.
 - **Licence**: one real (100%-discounted) purchase, activate, remove, activate again.

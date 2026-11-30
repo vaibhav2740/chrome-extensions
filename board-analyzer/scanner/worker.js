@@ -1,5 +1,6 @@
 // Module worker: loads onnxruntime-web and reads boards off the UI thread.
 // Protocol: in  { type:'scan', id, blob, crop, opts }   out { type:'stage'|'result'|'error', id, ... }
+//           in  { type:'locate', id, blob, crop, opts } only finds the boards (no network), same answers
 //           in  { type:'release' }                frees the models
 
 import * as ort from './ort/ort.wasm.min.mjs';
@@ -17,10 +18,10 @@ const runner = createRunner({ ort, base, onStage: (stage) => postMessage({ type:
 self.onmessage = async (e) => {
   const m = e.data || {};
   if (m.type === 'release') { await runner.release(); return; }
-  if (m.type !== 'scan') return;
+  if (m.type !== 'scan' && m.type !== 'locate') return;
   currentId = m.id;
   try {
-    const result = await runner.scan(m.blob, m.crop || null, m.opts || {});
+    const result = await runner[m.type](m.blob, m.crop || null, m.opts || {});
     postMessage({ type: 'result', id: m.id, result });
   } catch (err) {
     postMessage({ type: 'error', id: m.id, message: String((err && err.message) || err) });

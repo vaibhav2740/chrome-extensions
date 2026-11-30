@@ -22,6 +22,16 @@
       </div>
     </div>
 
+    <!-- Follow on a video: what it is doing right now -->
+    <div id="live" class="live" hidden role="status">
+      <span class="live-dot" aria-hidden="true"></span>
+      <span id="liveText">Live</span>
+      <button id="liveNext" type="button" hidden>Next board</button>
+      <button id="liveCatch" type="button" hidden title="Go to the position the video shows now (→ at the last move does the same)">Catch up</button>
+    </div>
+    <!-- The moves so far: click one to go there -->
+    <div id="moves" hidden role="group" aria-label="Moves"></div>
+
     <div id="scanNote" class="note" hidden role="status">
       <span id="noteText"></span>
       <button id="noteClose" class="note-x" aria-label="Dismiss">

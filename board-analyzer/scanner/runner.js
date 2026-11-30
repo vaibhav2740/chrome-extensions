@@ -53,20 +53,34 @@ export function createRunner({ ort, base, onStage }) {
       return new Uint8Array(await res.arrayBuffer());
     },
   });
+  const back = (d) => (b) => b.map((v, i) => v / d.scale + d.origin[i % 2]); // a box, onto the original picture
   return {
-    // opts.box: [x0, y0, x1, y1] where the board already is in the picture (Follow on a video: the board stays put),
-    // in the picture's own pixels. The locator is skipped, which makes a read about three times faster.
+    // opts.box:      [x0, y0, x1, y1] where the board already is in the picture (Follow on a video: the board stays
+    //                put), in the picture's own pixels. The board found there is read; nothing is searched for.
+    // opts.gridOnly: read only a drawn board (see core.js). With none, result.found is 'none' and nothing was read.
+    // opts.pick:     which board to read when the picture has several (0: the clearest, largest one).
     async scan(blob, crop, opts = {}) {
       const d = await decodeImage(blob, crop);
       const box = opts.box
         ? opts.box.map((v, i) => (v - d.origin[i % 2]) * d.scale)
         : null;
       // a hand-drawn box already gives the locator a tight view, so it needs fewer passes
-      const r = await engine.read(d.image, box ? { box } : { passes: crop ? 2 : 3 });
-      // map the found corners back onto the original picture
-      r.corners = r.corners.map(([x, y]) => [x / d.scale + d.origin[0], y / d.scale + d.origin[1]]);
+      const r = await engine.read(d.image, {
+        ...(box ? { box } : { passes: crop ? 2 : 3 }),
+        gridOnly: !!opts.gridOnly, pick: opts.pick || 0, grid: opts.grid !== false,
+      });
+      // map what was found back onto the original picture
+      if (r.corners) r.corners = r.corners.map(([x, y]) => [x / d.scale + d.origin[0], y / d.scale + d.origin[1]]);
+      r.boards = (r.boards || []).map(back(d));
       r.imageSize = d.size;
       return r;
+    },
+    // Where the drawn boards are in the picture, without reading them (no network: a few milliseconds).
+    // -> { boards: [{ box, corners, squares, filled }], imageSize }
+    async locate(blob, crop, opts = {}) {
+      const d = await decodeImage(blob, crop);
+      const boards = engine.locate(d.image, opts).map((b) => ({ ...b, box: back(d)(b.box) }));
+      return { boards, imageSize: d.size };
     },
     release: () => engine.release(),
   };

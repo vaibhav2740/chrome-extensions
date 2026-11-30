@@ -14,7 +14,8 @@ export function dataUrlToBlob(url) {
 
 const CANCELLED = { ok: false, kind: 'cancelled' };
 
-// deps: { capture() -> Promise<{ok, dataUrl, error}>, makeScanner(onStage) -> { scan(blob, crop) }, onStage(name) }
+// deps: { capture() -> Promise<{ok, dataUrl, error}>, makeScanner(onStage) -> { scan(blob, crop), locate(blob) },
+//         onStage(name) }
 export function createScanFlow({ capture, makeScanner, onStage = () => {} }) {
   let scanner = null;
   let run = 0; // bumps on every start and cancel; a result from an older run is dropped
@@ -53,6 +54,17 @@ export function createScanFlow({ capture, makeScanner, onStage = () => {} }) {
     // opts.box: the board's known place in the picture (skips finding it).
     scanBlob(blob, crop = null, source = 'picture', opts = {}) {
       return read(blob, crop, source, ++run, opts);
+    },
+
+    // Only find the drawn boards in a picture (no reading, a few milliseconds). Never cancels a read in progress.
+    // -> { ok: true, boards: [{ box, corners, squares, filled }], imageSize } | { ok: false, error }
+    async locate(blob, crop = null, opts = {}) {
+      try {
+        if (!scanner) scanner = makeScanner((stage) => onStage(stage));
+        return { ok: true, ...(await scanner.locate(blob, crop, opts)) };
+      } catch (e) {
+        return { ok: false, error: String((e && e.message) || e), boards: [] };
+      }
     },
   };
 }

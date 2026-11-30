@@ -2,7 +2,7 @@
 // `ort` is onnxruntime-web (or any build with the same API); `loadBytes(name)` returns a model file's bytes.
 // Models are created on first use and kept until release(), so repeat scans are fast.
 
-import { BOARD_SIZE, LOC_SIZE, readBoardBest } from './core.js';
+import { BOARD_SIZE, LOC_SIZE, locateBoards, readBoardBest } from './core.js';
 
 export function createEngine({ ort, loadBytes, onStage = () => {} }) {
   const sessions = {};
@@ -44,6 +44,8 @@ export function createEngine({ ort, loadBytes, onStage = () => {} }) {
       queue = run.catch(() => {});
       return run;
     },
+    // where the drawn boards are, without reading them: no network, a few milliseconds
+    locate: (image, opts = {}) => locateBoards(image, opts),
     async release() {
       const all = Object.values(sessions);
       for (const k of Object.keys(sessions)) delete sessions[k];

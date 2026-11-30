@@ -81,33 +81,37 @@ export function createScanner({
     if (inPage) { try { await inPage.release(); } catch (e) { /* nothing loaded */ } inPage = null; }
   }
 
-  async function scanInPage(blob, crop, opts) {
+  async function inPageRun(type, blob, crop, opts) {
     if (!inPage) inPage = await makeInPage(onStage);
-    return inPage.scan(blob, crop, opts);
+    return inPage[type](blob, crop, opts);
+  }
+
+  async function run(type, blob, crop, opts) {
+    clearTimeout(idleTimer);
+    try {
+      if (!useInPage) {
+        try {
+          await startWorker();
+        } catch (e) {
+          useInPage = true; // worker unavailable here: stay on the page from now on
+        }
+      }
+      if (useInPage) return await inPageRun(type, blob, crop, opts);
+      const id = nextId++;
+      return await new Promise((resolve, reject) => {
+        waiting.set(id, { resolve, reject });
+        worker.postMessage({ type, id, blob, crop, opts });
+      });
+    } finally {
+      touchIdle();
+    }
   }
 
   return {
-    // blob: image file/Blob. crop: optional [x0,y0,x1,y1] in the picture's pixels. opts.box: see runner.js.
-    async scan(blob, crop = null, opts = {}) {
-      clearTimeout(idleTimer);
-      try {
-        if (!useInPage) {
-          try {
-            await startWorker();
-          } catch (e) {
-            useInPage = true; // worker unavailable here: stay on the page from now on
-          }
-        }
-        if (useInPage) return await scanInPage(blob, crop, opts);
-        const id = nextId++;
-        return await new Promise((resolve, reject) => {
-          waiting.set(id, { resolve, reject });
-          worker.postMessage({ type: 'scan', id, blob, crop, opts });
-        });
-      } finally {
-        touchIdle();
-      }
-    },
+    // blob: image file/Blob. crop: optional [x0,y0,x1,y1] in the picture's pixels. opts: see runner.js.
+    scan: (blob, crop = null, opts = {}) => run('scan', blob, crop, opts),
+    // only where the drawn boards are (no network, a few milliseconds): { boards: [{ box, corners, squares, filled }] }
+    locate: (blob, crop = null, opts = {}) => run('locate', blob, crop, opts),
     dispose,
     get mode() { return useInPage ? 'page' : worker ? 'worker' : 'idle'; },
   };

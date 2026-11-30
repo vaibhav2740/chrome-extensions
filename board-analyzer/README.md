@@ -17,7 +17,7 @@ There is a free plan and a one-time Premium (Follow videos without a daily limit
 - **Snapshot**: reads the position from the page or the screen (see below), then shows the best move, eval and top lines.
 - **Follow** keeps the panel in step with what you are watching:
   - on a chess.com / lichess analysis board or a finished game, it re-reads the board every 0.8 s and re-analyses when it changes (stepping through moves);
-  - on a page with a video (YouTube and others), it watches the board in the video and plays each new move on the panel board, so the move list stays right (details in [Following a video](#following-a-video)). The free plan gets 10 minutes of it a day, counted only while the panel is on screen; Premium has no limit.
+  - on a page with a video (YouTube and others), it watches the board in the video and plays each new move on the panel board, so the move list stays right. A strip under the board says what Follow is doing (live, waiting for the board, behind the video) and the moves so far are listed below it; click any move to go there (details in [Following a video](#following-a-video)). The free plan gets 10 minutes of it a day, counted only while the panel is on screen; Premium has no limit.
 - Paste any FEN and press **Analyze** (works on every site).
 - **Move pieces** like on an analysis board: drag and drop, or click a piece then its destination. Legal moves show as dots, the last move is highlighted, and a picker appears for promotions. Either side can move (the turn follows the piece you move), so a wrongly guessed side-to-move never locks the board. **←** / **→** (or the undo/redo buttons) step through your moves. Playing a move pauses Follow so the page does not overwrite your line; press Snapshot to return to the real position.
 - **Lichess / Chess.com / Copy FEN**: continue the exact same position (with your Turn override and board orientation) on the Lichess or Chess.com analysis board in a new tab, or copy the FEN. These links are built from each site's documented URL pattern.
@@ -44,9 +44,10 @@ A picture from a file is the side option (the picture button): choose one, or pa
 **Edit** (the pencil) works on any position, from the page, a FEN or a scan: the board becomes editable. Drag pieces anywhere (drop one off the board to remove it), or pick a piece or the eraser and tap squares. Choose who is to move and the castling rights (offered only where king and rook stand on their home squares). **Done** analyses it, and Undo brings back the previous position. Done stays disabled while the position is impossible (missing king, pawn on the last row, side not to move in check...).
 
 How reading a picture works and what to expect:
+- A drawn board (a diagram, a site's board, the board in a video) is found by its own grid first: `scanner/grid.js` looks for the 7×7 lattice of points where four squares meet, with plain arithmetic and no neural network, and returns the board's edges to within a pixel. That is what keeps a webcam, an eval bar or a filmed wooden board next to the diagram out of the read, and it works for small boards too (down to about 70 pixels wide). Only when no such grid is found (a photo at an angle, a 3D board) does the neural board finder take over.
 - It happens on your device: the `scanner/` folder holds two small neural networks (about 46 MB in total, the open-source [chessimg2pos](https://github.com/mdicio/chessimg2pos) v2 models shrunk to 8-bit) and ONNX Runtime Web. Nothing is uploaded and no account or key is needed.
 - It runs in a background worker that is shut down after two idle minutes, so the memory (a few hundred MB while it runs) is only held while you scan. A scan takes about a second on a normal computer; the first one also loads the models.
-- On my synthetic tests it reads clean screenshots essentially always, boards on busy 1080p pages about 9 times in 10 and low-contrast video frames less often. Real photos at an angle are the hardest case. Treat the result as a suggestion and check the outlined squares.
+- Checked offline on 50 still frames taken from real chess videos and broadcasts (commentary with a webcam, tournament streams with player cameras and a filmed board, small boards, no board at all): the grid finder found every one of the 39 drawn boards exactly and nothing in the 11 frames without one, and the reader then read all 39 with no unsure square. Those frames are not in the repo; `test/grid.test.mjs` covers the same cases with synthetic pictures. Real photos at an angle are still the hardest case. Treat the result as a suggestion and check the outlined squares.
 - If the worker cannot start (some locked-down browsers), the same code runs on the page instead.
 - Licences and how the models were made: `scanner/NOTICE.md`, `scripts/quantize-models.py`.
 
@@ -55,13 +56,18 @@ Running the board reader (a neural network) on every picture would be slow: abou
 - The page looks at a small picture of just the board (160×160 pixels) about nine times a second. That is cheap and needs no AI.
 - When the pieces have moved and the picture has settled (about 0.2 s), the new picture is compared square by square with the last known position, and the legal move that explains the change is played. That takes about a millisecond. Highlights of the last move, coordinates and small video noise are ignored.
 - The board reader runs only at the start, when that comparison is unsure (an arrow drawn on the board, a hand or cursor over a square, a promotion, a cut to another game), and every few moves during a quiet moment to double-check. If the check disagrees, the unconfirmed moves are taken back and the right ones found.
+- Turning Follow on always looks at the video afresh and finds the board by its grid, so the small picture is cut exactly on the board's edges. The board that is followed gets a green outline over the video for a moment, so you can see what was picked.
 - Moves too quick to see one by one (premoves in bullet) are worked out from the position: up to 4 half-moves are filled in from the two positions on either side.
-- Going back in the video goes back in the move list. **←** looks back through the game while new moves keep arriving; **→** at the end catches up.
+- Going back in the video goes back in the move list. **←** looks back through the game while new moves keep arriving; **→** at the end catches up. The move list under the board does the same with a click, the strip then says how many moves behind the video you are, and **Catch up** returns to it.
+- A game does not turn around between two moves: once it is known which side is at the bottom, a single read that sees it the other way up is not believed unless the position then follows on.
+- Broadcasts cut away from the board. When the small picture no longer shows a board's grid, Follow stops reading (it never guesses moves from a camera view), says **No board on screen**, and looks at the whole video about once a second with the grid finder alone until a drawn board is back, wherever it now is. The position and the move list are kept meanwhile, and the moves played in between are filled in.
+- An empty board (before a game) shows **Empty board · waiting for the game**; the starting position after it, or after a jump, begins a new move list.
+- When the video shows more than one drawn board (a multi-board broadcast), **Next board** in the strip follows the next one. A filmed real board is not a drawn board and is ignored.
 - On a weak computer it looks less often, and it looks rarely while the video is paused.
 - Videos from a live camera or a screen share are never read (fair play).
-- On a tournament stream with a small board among the players' cameras, the board finder may miss it. Press Snapshot, then **Select board** and draw a box around it: Follow then watches that area.
+- If the wrong thing is picked anyway (a board style whose grid is not found), press Snapshot, then **Select board** and draw a box around it: Follow then watches that area.
 
-On synthetic test boards (5 piece sets, highlights, arrows, noise, a box found 30% off) every move is found or handed to the reader; none is played wrong. Real video has not been tested in a browser yet, so check it on a few videos before relying on it.
+On synthetic test boards (5 piece sets, highlights, arrows, noise, a box found 30% off) every move is found or handed to the reader; none is played wrong. The same comparison was run offline on the real frames above, making each legal move by moving the piece's picture inside the frame: 870 of 871 moves were found, one was handed to the reader, none was played wrong. None of this was run in a real browser on a playing video, so check it on a few videos before relying on it.
 
 ## Fair play
 Engine help during a game is cheating on every chess site ([chess.com's fair-play policy](https://www.chess.com/legal/fair-play)). Pawnshot locks itself, and every way of reading the board (page, video, screen, Follow), while:
@@ -92,12 +98,12 @@ Limits live in `plan.js`. Premium is a licence key sold through Gumroad (`licens
 ## Development
 ```
 npm install      # jsdom and pngjs, tests only
-npm test         # panel UI, scan sheet, the real models on test pictures, fair play / plans / video (about 30 s)
+npm test         # panel UI, scan sheet, board finder, the real models on test pictures, fair play / plans / video (about 40 s)
 npm run pack     # ../pawnshot-<version>.zip for the Chrome Web Store (no tests, node_modules or store docs)
 ```
 The tests run offline in jsdom; they do not open a real browser, so the fair-play markers on the live chess.com and lichess pages and video reading on YouTube still need a check by hand (list in [PUBLISHING.md](PUBLISHING.md#7-check-on-real-pages-before-submitting-you)).
 
-Where things are: `panel.js` wires the panel together. `content.js` is the page side (the panel frame, reading the page's board, the video and Follow on it) and `fairplay.js` decides when it is locked. `options.*` is the settings page; `plan.js`, `license.js` and `premium-config.js` are the Free/Premium side. Small modules do one job each: `engine-client.js` (Stockfish), `board-view.js` (drawing the board), `editor.js` (edit mode), `scan-flow.js` (capture and read), `crop-ui.js` (select the board), `links.js`, `settings.js`, `notation.js`. The reader itself is in `scanner/`: `core.js` (pure JS pipeline), `engine.js` (ONNX Runtime), `runner.js` + `worker.js` (browser decoding and worker), `client.js` (what the panel talks to). `test/fixtures/` holds a few synthetic boards with their answers.
+Where things are: `panel.js` wires the panel together. `content.js` is the page side (the panel frame, reading the page's board, the video and Follow on it) and `fairplay.js` decides when it is locked. `options.*` is the settings page; `plan.js`, `license.js` and `premium-config.js` are the Free/Premium side. Small modules do one job each: `engine-client.js` (Stockfish), `board-view.js` (drawing the board), `editor.js` (edit mode), `scan-flow.js` (capture and read), `crop-ui.js` (select the board), `links.js`, `settings.js`, `notation.js`. The reader itself is in `scanner/`: `grid.js` (finds a drawn board by its grid), `core.js` (pure JS pipeline), `engine.js` (ONNX Runtime), `runner.js` + `worker.js` (browser decoding and worker), `client.js` (what the panel talks to). `test/fixtures/` holds a few synthetic boards with their answers.
 
 ## Notes
 - After editing any file, hit the reload icon on the extension card, then refresh the page.

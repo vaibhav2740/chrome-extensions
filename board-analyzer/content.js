@@ -161,10 +161,11 @@
   // needs no screenshot permission and does not make the panel blink. Some sites forbid reading their video
   // ("tainted" canvas); then the panel falls back to a screenshot.
 
-  function findVideo() {
+  // loose: also a video that has no picture ready this instant (buffering, changing quality).
+  function findVideo(loose = false) {
     let best = null, bestArea = 0;
     for (const v of document.querySelectorAll('video')) {
-      if (!v.videoWidth || !v.videoHeight || v.readyState < 2) continue;
+      if (!v.videoWidth || !v.videoHeight || (!loose && v.readyState < 2)) continue;
       // A camera or a shared screen (a live MediaStream) is not a video someone published. Reading one could follow
       // the reader's own game from another window, so Pawnshot leaves those alone.
       if (typeof MediaStream === 'function' && v.srcObject instanceof MediaStream) continue;
@@ -285,7 +286,7 @@
       return;
     }
     // the thumbnail goes along: it is what the next thumbnails are compared with once this picture is read
-    toPanel({ type: 'followFrame', seq: follow.seq, blob: g.blob, size: g.size, box: follow.box, px, pxSize: REGION });
+    toPanel({ type: 'followFrame', seq: follow.seq, blob: g.blob, size: g.size, box: follow.box, region: follow.region, px, pxSize: REGION });
   }
 
   async function tick() {
@@ -320,6 +321,44 @@
 
   const onSeek = () => { if (follow.board) { follow.want = true; follow.wantAt = Date.now(); schedule(60); } };
   document.addEventListener('seeked', onSeek, true);
+
+  // ---------- showing which board is followed ----------
+  // A green outline over the video around the board Follow has picked, for a moment. It is drawn on the page, not in
+  // the video, so it is never in a picture the reader sees.
+  let markEl = null, markTimer = null;
+  function pictureRect(v) { // where the video's picture sits inside its element (object-fit)
+    const r = v.getBoundingClientRect();
+    const vw = v.videoWidth, vh = v.videoHeight;
+    let fit = 'contain';
+    try { fit = getComputedStyle(v).objectFit || 'contain'; } catch (e) { /* detached */ }
+    if (fit === 'fill' || !vw || !vh) return { x: r.left, y: r.top, w: r.width, h: r.height };
+    let k = fit === 'cover' ? Math.max(r.width / vw, r.height / vh) : Math.min(r.width / vw, r.height / vh);
+    if (fit === 'none') k = 1;
+    if (fit === 'scale-down') k = Math.min(1, k);
+    return { x: r.left + (r.width - vw * k) / 2, y: r.top + (r.height - vh * k) / 2, w: vw * k, h: vh * k };
+  }
+  function hideMark() {
+    clearTimeout(markTimer);
+    if (markEl) markEl.remove();
+  }
+  function markBoard(board) {
+    const v = findVideo();
+    if (!v || host.style.display === 'none') return;
+    const p = pictureRect(v);
+    const x = p.x + board[0] * p.w, y = p.y + board[1] * p.h, w = (board[2] - board[0]) * p.w, h = (board[3] - board[1]) * p.h;
+    if (!(w > 24 && h > 24) || x > innerWidth || y > innerHeight || x + w < 0 || y + h < 0) return;
+    hideMark();
+    if (!markEl) { markEl = document.createElement('div'); markEl.setAttribute('data-pawnshot-mark', ''); }
+    markEl.style.cssText = 'all:initial;display:block;position:fixed;z-index:2147483646;pointer-events:none;box-sizing:border-box;' +
+      `left:${Math.round(x) - 3}px;top:${Math.round(y) - 3}px;width:${Math.round(w) + 6}px;height:${Math.round(h) + 6}px;` +
+      'border:3px solid #30d158;border-radius:8px;box-shadow:0 0 0 1px rgba(0,0,0,.5),0 0 22px rgba(48,209,88,.6);' +
+      'opacity:1;transition:opacity .7s ease;';
+    (host.parentNode || document.documentElement).appendChild(markEl);
+    markTimer = setTimeout(() => {
+      if (markEl) markEl.style.opacity = '0';
+      markTimer = setTimeout(hideMark, 750);
+    }, 1500);
+  }
 
   // ---------- panel UI ----------
 
@@ -516,6 +555,7 @@
   async function captureVisibleTab() {
     const was = host.style.visibility;
     host.style.visibility = 'hidden';
+    hideMark();
     try {
       // let the page repaint without the panel before the screenshot is taken
       await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(resolve, 80))));
@@ -537,7 +577,7 @@
   let lastInfo = '';
   function pageInfo() {
     const fp = fairPlay();
-    return { site: fp.site, locked: fp.locked, kind: fp.kind, reason: fp.reason, board: hasBoard(), video: !!findVideo() };
+    return { site: fp.site, locked: fp.locked, kind: fp.kind, reason: fp.reason, board: hasBoard(), video: !!findVideo(true) };
   }
   function reportPage(force) {
     const info = pageInfo();
@@ -572,12 +612,17 @@
       const v = !fp.locked && findVideo();
       if (fp.locked) { toPanel({ type: 'videoFrame', id: d.id, ok: false, locked: true, error: fp.reason }); return; }
       if (!v) { toPanel({ type: 'videoFrame', id: d.id, ok: false, error: 'No video on this page.' }); return; }
-      const g = await grabVideo(v, null, 1920);
+      // maxEdge: a smaller picture is enough to see whether a board is on screen at all
+      const g = await grabVideo(v, null, Math.max(480, Math.min(1920, +d.maxEdge || 1920)));
       toPanel({ type: 'videoFrame', id: d.id, ...g });
     } else if (d.type === 'followStart') {
-      if (!fairPlay().locked && Array.isArray(d.board) && d.board.length === 4) startFollow(d.board.map(Number));
+      if (!fairPlay().locked && Array.isArray(d.board) && d.board.length === 4 && d.board.every((x) => Number.isFinite(+x))) {
+        startFollow(d.board.map(Number));
+        if (d.mark) { try { markBoard(follow.board); } catch (err) { /* only a hint */ } }
+      }
     } else if (d.type === 'followStop') {
       stopFollow();
+      hideMark();
     } else if (d.type === 'followGrab') {
       if (follow.board) { if (!follow.want) follow.wantAt = Date.now(); follow.want = true; if (!follow.timer) schedule(0); }
     } else if (d.type === 'followDone') {

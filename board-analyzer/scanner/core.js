@@ -1,14 +1,17 @@
 // Board reader: image -> chess position. Pure JavaScript (no DOM, no canvas), so it runs the same in a
 // worker, on the page and in Node tests.
 //
-// This is a port of the chessimg2pos v2 pipeline (https://github.com/mdicio/chessimg2pos, MIT):
-//   1. locator network finds the board corners (two passes: whole image, then a crop around the first guess)
+// The networks and their pipeline are a port of chessimg2pos v2 (https://github.com/mdicio/chessimg2pos, MIT):
+//   1. the board is found: a drawn, upright board by its grid, exactly (grid.js, no network); anything else
+//      (a photo, a tilted board) by the locator network (two passes: whole image, then a crop around the first guess)
 //   2. the board is cropped (screenshots) or perspective-warped (photos) to 256x256
 //   3. the reader network classifies all 64 squares and which side is at the bottom
 //   4. a legality step fixes impossible boards without touching confident squares
 // Image resizing mirrors Pillow's antialiased bilinear filter, which is what the networks were trained against.
 //
 // An "image" here is { width, height, data } with data an RGBA byte array (alpha is ignored).
+
+import { findBoards } from './grid.js';
 
 export const BOARD_SIZE = 256;
 export const LOC_SIZE = 320;
@@ -156,9 +159,38 @@ function solve(A, b) { // Gaussian elimination with partial pivoting (8x8)
 
 // Crop the board box (it may extend past the image: black) and resize to size x size.
 export function cropBoard(img, box, size = BOARD_SIZE) {
+  // A board smaller than the reader's input is enlarged from its exact place: rounding the box to whole pixels would
+  // shift a 10-pixel square by a twentieth of its width.
+  if (box[2] - box[0] < size && box[3] - box[1] < size) return enlargeRegion(img, box, size);
   const x0 = Math.round(box[0]), y0 = Math.round(box[1]);
   const w = Math.max(1, Math.round(box[2]) - x0), h = Math.max(1, Math.round(box[3]) - y0);
   return resizeRegion(img, { x0, y0, w, h }, size, size);
+}
+
+// Bilinear enlargement of the box [x0, y0, x1, y1] (fractions of a pixel allowed) to size x size.
+function enlargeRegion(img, box, size) {
+  const out = new Uint8ClampedArray(size * size * 4);
+  const sd = img.data, sw = img.width, sh = img.height;
+  const kx = (box[2] - box[0]) / size, ky = (box[3] - box[1]) / size;
+  for (let v = 0; v < size; v++) {
+    const y = box[1] + (v + 0.5) * ky - 0.5;
+    const yi = Math.floor(y), fy = y - yi;
+    const ya = Math.min(sh - 1, Math.max(0, yi)), yb = Math.min(sh - 1, Math.max(0, yi + 1));
+    for (let u = 0; u < size; u++) {
+      const x = box[0] + (u + 0.5) * kx - 0.5;
+      const xi = Math.floor(x), fx = x - xi;
+      const o = 4 * (v * size + u);
+      out[o + 3] = 255;
+      if (xi < -1 || yi < -1 || xi >= sw || yi >= sh) continue; // outside the picture: black
+      const xa = Math.min(sw - 1, Math.max(0, xi)), xb = Math.min(sw - 1, Math.max(0, xi + 1));
+      for (let c = 0; c < 3; c++) {
+        const p00 = sd[4 * (ya * sw + xa) + c], p10 = sd[4 * (ya * sw + xb) + c];
+        const p01 = sd[4 * (yb * sw + xa) + c], p11 = sd[4 * (yb * sw + xb) + c];
+        out[o + c] = (p00 * (1 - fx) + p10 * fx) * (1 - fy) + (p01 * (1 - fx) + p11 * fx) * fy;
+      }
+    }
+  }
+  return { width: size, height: size, data: out };
 }
 
 // Perspective-correct the board quad (TL, TR, BR, BL) into a size x size square (for photos).
@@ -270,8 +302,43 @@ export function fixLegality(P, lock = 0.97) {
     pawns.slice(0, Math.max(0, pawns.length - 8)).forEach((s) => demote(s, [pawn]));
     const pcs = idx.map((c, s) => (side.includes(c) ? s : -1)).filter((s) => s >= 0).sort((a, b) => P[a][idx[a]] - P[b][idx[b]]);
     pcs.slice(0, Math.max(0, pcs.length - 16)).forEach((s) => demote(s, side));
+    // A third knight (bishop, rook) or a second queen is a promoted pawn, so there cannot be more of them than
+    // pawns are missing. The least certain of the extra pieces is read again as something else.
+    const start = { [side[1]]: 1, [side[2]]: 2, [side[3]]: 2, [side[4]]: 2 }; // Q, R, B, N
+    for (let guard = 0; guard < 8; guard++) {
+      const count = (c) => idx.reduce((n, v) => n + (v === c ? 1 : 0), 0);
+      const extra = Object.keys(start).map(Number).filter((c) => count(c) > start[c]);
+      const promoted = extra.reduce((n, c) => n + count(c) - start[c], 0);
+      if (promoted <= 8 - count(pawn)) break;
+      let worst = -1;
+      idx.forEach((c, s) => { if (extra.includes(c) && P[s][c] < lock && (worst < 0 || P[s][c] < P[worst][idx[worst]])) worst = s; });
+      if (worst < 0) break;
+      demote(worst, [idx[worst], side[0], pawn, 0]); // to another piece of the same side, if any is plausible
+    }
   });
   return idx;
+}
+
+// The starting position, as drawn with White at the bottom and with Black at the bottom (class indices).
+const START = (() => {
+  const rows = ['rnbqkbnr', 'pppppppp', '', '', '', '', 'PPPPPPPP', 'RNBQKBNR'];
+  const white = rows.flatMap((r) => (r ? [...r].map((c) => CLASSES.indexOf(c)) : Array(8).fill(0)));
+  return { white, black: [...white].reverse() };
+})();
+
+// A full board with the two middle halves empty is the starting position in practice (a stream before the first
+// move). If all but a few squares already read as the starting position, the rest are misreads: correct them.
+// -> 'white' | 'black' (the side at the bottom) when the board was recognised as the start, else null.
+export function snapToStart(idx, tolerance = 3) {
+  for (let i = 0; i < 64; i++) if ((idx[i] !== 0) !== (i < 16 || i >= 48)) return null;
+  let best = null, bestWrong = tolerance + 1;
+  for (const bottom of ['white', 'black']) {
+    const wrong = START[bottom].reduce((n, c, i) => n + (c !== idx[i] ? 1 : 0), 0);
+    if (wrong < bestWrong) { best = bottom; bestWrong = wrong; }
+  }
+  if (!best) return null;
+  START[best].forEach((c, i) => { idx[i] = c; });
+  return best;
 }
 
 // ---------- board <-> FEN helpers ----------
@@ -304,54 +371,103 @@ export const rotateGrid = (grid) => grid.map((r) => [...r].reverse()).reverse();
 
 // ---------- the whole pipeline ----------
 
+const overlap = (a, b) => { // of two boxes [x0, y0, x1, y1], as a share of the smaller one
+  const w = Math.min(a[2], b[2]) - Math.max(a[0], b[0]), h = Math.min(a[3], b[3]) - Math.max(a[1], b[1]);
+  return w > 0 && h > 0 ? (w * h) / Math.min((a[2] - a[0]) * (a[3] - a[1]), (b[2] - b[0]) * (b[3] - b[1])) : 0;
+};
+const boxOf = (b) => [b.x, b.y, b.x + b.w, b.y + b.h];
+const emptyResult = (extra) => ({
+  grid: Array.from({ length: 8 }, () => Array(8).fill(null)), bottom: 'white', bottomConfidence: 0, placement: '8/8/8/8/8/8/8/8',
+  confidence: 0, squareConfidence: Array(64).fill(0), legalityChanges: 0, pieces: 0, orientationUnsure: true, corners: null,
+  found: 'none', boards: [], ms: { locate: 0, read: 0 }, ...extra,
+});
+
+// Find the drawn boards in a picture without reading them (no network): for "is the board still there?".
+export function locateBoards(img, opts = {}) {
+  return findBoards(img, { all: true, ...opts }).map((b) => ({ box: boxOf(b), corners: b.corners, squares: b.squares, filled: b.filled }));
+}
+
 // runLocator(Float32Array CHW 1x3x320x320) -> Float32Array(8) box (normalised to the padded square)
 // runBoard(Float32Array CHW 1x3x256x256)   -> { squares: Float32Array(64*13), orientation: Float32Array(2) }
-export async function readBoard(img, { runLocator, runBoard, box = null, passes = 2 }) {
+// opts.box:      [x0, y0, x1, y1], where the board is expected (Follow on a video). With the grid finder on, the
+//                board found there is used, lined up exactly.
+// opts.gridOnly: only a drawn board counts. With none in the picture (or none where `box` says), nothing is read
+//                and the result has found: 'none'. For videos: a camera view of a real board is not a position.
+// opts.pick:     which of several boards to read (0 = the clearest and largest).
+export async function readBoard(img, { runLocator, runBoard, box = null, passes = 2, grid = true, gridOnly = false, pick = 0 }) {
   const t0 = Date.now();
-  const corners = box
-    ? [[box[0], box[1]], [box[2], box[1]], [box[2], box[3]], [box[0], box[3]]]
-    : await locate(img, runLocator, { passes });
+  // a board under a twentieth of the picture is too small to read, and looking for it takes the longest
+  const minSize = 0.06 * Math.max(img.width, img.height);
+  let drawn = grid ? findBoards(img, { all: !box, minSize }) : [];
+  let corners = null, found = 'box';
+  if (box) {
+    const there = (b) => overlap(boxOf(b), box) > 0.75 && Math.abs(b.w - (box[2] - box[0])) < 0.25 * b.w;
+    // the quick search stops at the largest board; if that is not the one meant, look at them all
+    if (grid && !drawn.some(there)) drawn = findBoards(img, { all: true, minSize });
+    const at = drawn.find(there);
+    if (at) { box = boxOf(at); found = 'grid'; } else if (gridOnly) return emptyResult({ boards: drawn.map(boxOf), ms: { locate: Date.now() - t0, read: 0 } });
+    corners = [[box[0], box[1]], [box[2], box[1]], [box[2], box[3]], [box[0], box[3]]];
+  } else if (drawn.length) {
+    const b = boxOf(drawn[Math.min(drawn.length - 1, Math.max(0, pick | 0))]);
+    corners = [[b[0], b[1]], [b[2], b[1]], [b[2], b[3]], [b[0], b[3]]];
+    found = 'grid';
+  } else if (gridOnly) {
+    return emptyResult({ ms: { locate: Date.now() - t0, read: 0 } });
+  } else {
+    corners = await locate(img, runLocator, { passes });
+    found = 'locator';
+  }
+  const boards = drawn.map(boxOf);
   const tLoc = Date.now();
-  const r = await runBoard(toTensorData(boardInput(img, corners)));
+  const exact = found === 'grid';
+  const input = exact ? cropBoard(img, [corners[0][0], corners[0][1], corners[2][0], corners[2][1]]) : boardInput(img, corners);
+  const r = await runBoard(toTensorData(input));
   const P = [];
   for (let i = 0; i < 64; i++) P.push(softmax(r.squares, i * 13, 13));
   const before = P.map((p) => p.indexOf(Math.max(...p)));
   const idx = fixLegality(P);
   const or = softmax(r.orientation, 0, 2);
-  const grid = [];
+  const start = snapToStart(idx);
+  const grid8 = [];
   for (let rr = 0; rr < 8; rr++) {
     const row = [];
     for (let f = 0; f < 8; f++) { const c = CLASSES[idx[rr * 8 + f]]; row.push(c === '1' ? null : c); }
-    grid.push(row);
+    grid8.push(row);
   }
-  const conf = idx.map((c, i) => P[i][c]);
-  const bottom = or[1] > 0.5 ? 'black' : 'white';
-  const whiteGrid = bottom === 'black' ? rotateGrid(grid) : grid;
+  // a corrected square is as sure as the rule that corrected it
+  const conf = idx.map((c, i) => (start ? Math.max(P[i][c], 0.99) : P[i][c]));
+  const bottom = start || (or[1] > 0.5 ? 'black' : 'white');
+  const whiteGrid = bottom === 'black' ? rotateGrid(grid8) : grid8;
+  const pieces = idx.filter((c) => c !== 0).length;
   return {
-    grid, // as drawn in the picture
+    grid: grid8, // as drawn in the picture
     bottom, // which side is at the bottom of the picture
-    bottomConfidence: Math.max(or[0], or[1]),
+    bottomConfidence: start ? 1 : Math.max(or[0], or[1]),
     placement: gridToPlacement(whiteGrid), // White's view, FEN piece placement
     confidence: Math.min(...conf), // the least certain square
     squareConfidence: conf, // per square, as drawn, row by row
     legalityChanges: idx.reduce((n, c, i) => n + (c !== before[i] ? 1 : 0), 0),
-    pieces: idx.filter((c) => c !== 0).length,
+    pieces,
     // With only a few pieces the picture itself does not say which side is at the bottom; ask the person.
-    orientationUnsure: Math.max(or[0], or[1]) < 0.9 || idx.filter((c) => c !== 0).length <= 6,
+    orientationUnsure: !start && (Math.max(or[0], or[1]) < 0.9 || pieces <= 6),
     corners,
+    found, // 'grid' (a drawn board, lined up exactly), 'locator' (the network's estimate) or 'box' (as told)
+    boards, // every drawn board in the picture, [x0, y0, x1, y1] each, clearest first
+    start: !!start,
     ms: { locate: tLoc - t0, read: Date.now() - tLoc },
   };
 }
 
 // readBoard with a second opinion: a weak result (some square under 90% sure) usually means the board was found a
 // little off, so look again with a different number of locator passes and keep the most confident reading.
+// A board found by its grid is lined up exactly: nothing to retry.
 export async function readBoardBest(img, opts) {
   const first = await readBoard(img, { ...opts, passes: opts.passes || 3 });
-  if (opts.box || first.confidence >= 0.9) return first;
+  if (opts.box || first.found !== 'locator' || first.confidence >= 0.9) return first;
   let best = first;
   for (const passes of [2, 4]) {
     if (passes === (opts.passes || 3)) continue;
-    const r = await readBoard(img, { ...opts, passes });
+    const r = await readBoard(img, { ...opts, passes, grid: false });
     if (r.confidence > best.confidence) best = r;
   }
   return best;

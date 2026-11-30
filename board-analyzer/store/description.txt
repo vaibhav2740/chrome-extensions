@@ -1,7 +1,7 @@
 Watching chess on YouTube and wondering what the engine thinks? Pawnshot keeps an analysis board in step with the video.
 
 FOLLOW A VIDEO, MOVE BY MOVE
-Turn on Follow and the panel board plays each move as it happens in the video, with the best move, the evaluation bar and the top engine lines ready whenever you glance at it. The whole move list is kept: step back with the arrow keys and catch up again. Fast enough for blitz: a move shows up a fraction of a second after the piece lands, and moves too quick to see are worked out from the position. Free: 10 minutes a day. Premium: as long as you like.
+Turn on Follow and the panel board plays each move as it happens in the video, with the best move, the evaluation bar and the top engine lines ready whenever you glance at it. The whole move list is kept: click any move or step back with the arrow keys, then catch up with one click. Pawnshot finds the board by its own grid, so a webcam or a real board filmed next to the diagram does not confuse it, and on a broadcast that cuts away to the players it waits and picks the game up again when the board is back. Fast enough for blitz: a move shows up a fraction of a second after the piece lands, and moves too quick to see are worked out from the position. Free: 10 minutes a day. Premium: as long as you like.
 
 SNAPSHOT ANY BOARD, UNLIMITED
 Press Snapshot and Pawnshot reads the position from wherever it is:
