@@ -16,7 +16,7 @@ PLAY THROUGH IDEAS
 Drag pieces on the panel board, step back and forth, fix any square in the edit mode, then open the position on the Lichess or Chess.com analysis board in one click. Minimize Pawnshot to a small pill that shows just the best move.
 
 FAIR PLAY BUILT IN
-Pawnshot is for learning, not cheating. It switches itself off while a game or a rated puzzle is in progress on chess.com, chesskid.com or lichess, the same rule those sites use for their own analysis, and turns back on when the game is over. It never reads a live camera or a screen share.
+Pawnshot is for learning, not cheating. It switches itself off while a game against another person or a rated puzzle is in progress on chess.com, chesskid.com or lichess, and turns back on when the game is over. Games against the computer, game review and analysis boards are always open. It never reads a live camera or a screen share.
 
 LIGHT ON YOUR COMPUTER
 • Follow compares a small picture of the board and wakes the board reader only when it has to

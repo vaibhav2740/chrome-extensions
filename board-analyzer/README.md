@@ -2,7 +2,7 @@
 
 A floating, draggable analysis board for any page, powered by Stockfish 19 (lite, single-thread WASM) running entirely in your browser. It reads the position on chess.com and lichess, or **scans a board from any picture, screenshot or video (YouTube included)**, then shows the best move, evaluation and top lines in a clean liquid-glass panel. No server, nothing leaves your machine.
 
-It is made for learning, not cheating: it **switches itself off while a game or a rated puzzle is in progress** on chess.com, chesskid.com and lichess (see [Fair play](#fair-play)).
+It is made for learning, not cheating: it **switches itself off while a game against another person or a rated puzzle is in progress** on chess.com, chesskid.com and lichess (see [Fair play](#fair-play)).
 
 There is a free plan and a one-time Premium (Follow videos without a daily limit, deeper search, more board colours). How to publish it and sell Premium: [PUBLISHING.md](PUBLISHING.md). Privacy policy: [PRIVACY.md](PRIVACY.md).
 
@@ -70,11 +70,13 @@ Running the board reader (a neural network) on every picture would be slow: abou
 On synthetic test boards (5 piece sets, highlights, arrows, noise, a box found 30% off) every move is found or handed to the reader; none is played wrong. The same comparison was run offline on the real frames above, making each legal move by moving the piece's picture inside the frame: 870 of 871 moves were found, one was handed to the reader, none was played wrong. None of this was run in a real browser on a playing video, so check it on a few videos before relying on it.
 
 ## Fair play
-Engine help during a game is cheating on every chess site ([chess.com's fair-play policy](https://www.chess.com/legal/fair-play)). Pawnshot locks itself, and every way of reading the board (page, video, screen, Follow), while:
-- a game is in progress on chess.com or chesskid.com (play, live, daily, variants pages) or on lichess and lichess-like sites (a game view with a running clock or move controls);
-- a puzzle is open (chess.com puzzles; lichess training, streak, storm and racer).
+Engine help against another person is cheating on every chess site ([chess.com's fair-play policy](https://www.chess.com/legal/fair-play)). Pawnshot locks itself, and every way of reading the board (page, video, screen, Follow), while:
+- a game against another person is in progress on chess.com or chesskid.com (play, live, daily, variants pages) or on lichess and lichess-like sites, your own or one you are watching;
+- a rated puzzle is open (chess.com rated puzzles, Rush and Battle; lichess training until it is solved, Streak, Storm and Racer).
 
-The panel then shows "Game in progress" (or "Puzzle in progress") instead of the analysis, and unlocks by itself once the game is over. On those pages it fails closed: if it cannot tell that the game is over, it stays locked. While locked, the whole panel is off on that tab (FEN, pictures and the links too), so it cannot be worked around from the same page. The rules are in `fairplay.js`.
+It stays open for games against the computer (chess.com bots and coach, lichess's Stockfish), finished games, game review, analysis boards, lessons, practice puzzles and broadcasts.
+
+Whether a chess.com game is over comes from the page's own game object (its result is `*` until the game ends), read again at every Snapshot, so the lock lifts the moment the game ends. Class names on the page are only the fallback, because chess.com renames them. Where people play it still fails closed: if nothing says the game is over, it stays locked. While locked, the whole panel is off on that tab (FEN, pictures and the links too). The rules are in `fairplay.js`.
 
 ## Free and Premium
 | | Free | Premium |

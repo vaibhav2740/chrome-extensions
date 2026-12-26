@@ -8,9 +8,10 @@
 
   // ---------- fair play ----------
   // fairplay.js is injected just before this file. Without it, chess sites stay locked (fail closed).
+  let pageGame = null; // { path, game }: what chess.com's own game object said last, and on which page
   function fairPlay() {
     const fp = globalThis.__pawnshotFairPlay;
-    if (fp) return fp.check(location, document);
+    if (fp) return fp.check(location, document, pageGame && pageGame.path === location.pathname ? pageGame.game : null);
     const chessSite = /(^|\.)(chess\.com|chesskid\.com|lichess\.org)$/i.test(location.hostname);
     return { site: null, locked: chessSite, kind: chessSite ? 'game' : null, reason: chessSite ? 'Pawnshot could not check this page for a live game, so it stays off here.' : '' };
   }
@@ -123,15 +124,24 @@
 
   const placement = (fen) => fen.split(' ')[0];
 
-  function mainFen() {
-    return new Promise((resolve) => {
+  // The page's own game object, read in the page's world by the background: the exact position, and on chess.com
+  // whether the game is over.
+  async function mainFen() {
+    const path = location.pathname;
+    const r = await new Promise((resolve) => {
+      setTimeout(() => resolve(null), 1500); // the background never answered (the extension was just reloaded)
       try {
-        chrome.runtime.sendMessage({ type: 'mainFen' }, (r) => {
-          void chrome.runtime.lastError;
-          resolve(r || null);
-        });
+        chrome.runtime.sendMessage({ type: 'mainFen' }, (a) => { void chrome.runtime.lastError; resolve(a || null); });
       } catch (e) { resolve(null); }
     });
+    pageGame = r && r.game ? { path, game: r.game } : null;
+    return r;
+  }
+  // On a page where people play, ask the page itself whether the game is over before deciding.
+  async function askFairPlay() {
+    const fp = globalThis.__pawnshotFairPlay;
+    if (fp && fp.asksGame(location)) await mainFen();
+    return fairPlay();
   }
 
   // Follow asks several times a second. The page's own game object is read through the background (a round trip),
@@ -579,7 +589,8 @@
     const fp = fairPlay();
     return { site: fp.site, locked: fp.locked, kind: fp.kind, reason: fp.reason, board: hasBoard(), video: !!findVideo(true) };
   }
-  function reportPage(force) {
+  async function reportPage(force) {
+    await askFairPlay();
     const info = pageInfo();
     const key = JSON.stringify(info);
     if (!force && key === lastInfo) return;
@@ -598,12 +609,12 @@
       lastShown = null;
       reportShown();
     } else if (d.type === 'snapshot') {
-      const fp = fairPlay();
+      const fp = d.auto ? fairPlay() : await askFairPlay();
       if (fp.locked) { toPanel({ type: 'snapshot', fen: null, locked: true, reason: fp.reason, auto: !!d.auto, id: d.id }); reportPage(false); return; }
       const s = await snapshot(!!d.auto);
       toPanel({ type: 'snapshot', ...s, auto: !!d.auto, id: d.id });
     } else if (d.type === 'capture') {
-      const fp = fairPlay();
+      const fp = await askFairPlay();
       if (fp.locked) { toPanel({ type: 'captured', id: d.id, ok: false, locked: true, error: fp.reason }); return; }
       const res = await captureVisibleTab();
       toPanel({ type: 'captured', id: d.id, ...res });

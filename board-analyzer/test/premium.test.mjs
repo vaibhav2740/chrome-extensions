@@ -17,14 +17,26 @@ const waitFor = async (fn, ms = 2000) => { const t = Date.now(); while (Date.now
 // ---------------- 1. fair play rules (fairplay.js) ----------------
 console.log("1. fair play: which pages lock Pawnshot");
 const fpCode = fs.readFileSync(`${SRC}/fairplay.js`, "utf8");
-function fp(url, body = "") {
+function fp(url, body = "", game = null) {
   const d = new JSDOM(`<!doctype html><body>${body}</body>`, { url, runScripts: "outside-only" });
   d.window.eval(fpCode);
-  return d.window.__pawnshotFairPlay.check(d.window.location, d.window.document);
+  return { ...d.window.__pawnshotFairPlay.check(d.window.location, d.window.document, game), asks: d.window.__pawnshotFairPlay.asksGame(d.window.location) };
 }
 check("chess.com live game page is locked", fp("https://www.chess.com/game/live/123456", '<div class="clock-component clock-running"></div>').locked);
 check("chess.com play page with no sign of the game being over is locked (fails closed)", fp("https://www.chess.com/play/online").locked);
-check("chess.com bots and daily games are locked too", fp("https://www.chess.com/play/computer").locked && fp("https://www.chess.com/game/daily/987").locked);
+check("chess.com daily games are locked too", fp("https://www.chess.com/game/daily/987").locked && fp("https://www.chess.com/daily/987").locked);
+check("chess.com games against bots and the coach are open, clock or not", ["https://www.chess.com/play/computer", "https://www.chess.com/play/computer/martin-bot", "https://www.chess.com/play/coach", "https://www.chess.com/game/computer/55"].every((u) => !fp(u, '<div class="clock-player-turn"></div><button class="resign-button-component"></button>', { result: "*", over: false, mode: "playing" }).locked));
+{
+  const live = "https://www.chess.com/game/live/123456", on = { result: "*", over: false, mode: "playing" };
+  check("chess.com's own game object says the game is on: locked, whatever the page looks like", fp(live, '<div class="game-over-modal"></div>', on).locked);
+  check("...and that it is over: open, even with no sign of it on the page (the result dialog was closed)", ["1-0", "0-1", "1/2-1/2"].every((result) => !fp(live, "", { result, over: false, mode: "observing" }).locked) && !fp(live, "", { result: "*", over: true, mode: "playing" }).locked);
+  check("...and that wins over a clock that still looks like it is running", !fp(live, '<div class="clock-component clock-player-turn"></div>', { result: "0-1", over: true, mode: "observing" }).locked);
+  check("watching somebody else's live game stays locked", fp(live, '<div class="clock-running"></div>', { result: "*", over: false, mode: "observing" }).locked);
+  check("without the game object, today's class names are understood (they were renamed once already)", ["game-result", "game-review-buttons-component", "game-over-modal-shell-content"].every((c) => !fp(live, `<div class="x"><div class="${c}"></div></div>`).locked));
+  check("an odd answer from the page does not unlock it", [{}, { result: undefined }, { result: "?" }, { result: "* ", mode: "analysis" }].every((g) => fp(live, "", g).locked));
+  check("the page's game object is only asked for where people play", fp(live).asks && fp("https://www.chess.com/play/online").asks && !fp("https://www.chess.com/play/computer").asks && !fp("https://www.chess.com/analysis").asks && !fp("https://lichess.org/abcdEFGH").asks && !fp("https://www.youtube.com/").asks);
+}
+check("chess.com unrated practice puzzles are open", ["https://www.chess.com/puzzles/learning", "https://www.chess.com/puzzles/problem/12"].every((u) => !fp(u).locked));
 check("chess.com finished game (result shown, no clock running) is open", !fp("https://www.chess.com/game/live/123456", '<div class="game-over-modal-content">You won</div>').locked);
 check("a running clock wins over an old game-over dialog", fp("https://www.chess.com/game/live/2", '<div class="game-over-modal-content"></div><div class="clock-component clock-player-turn"></div>').locked);
 check("chess.com rated puzzles and Puzzle Rush are locked", fp("https://www.chess.com/puzzles/rated").locked && fp("https://www.chess.com/puzzles/rush").kind === "puzzle");
@@ -36,10 +48,14 @@ check("lichess game page with resign buttons is locked", fp("https://lichess.org
 check("lichess finished game is open", !fp("https://lichess.org/abcdEFGH", '<main class="round"><div class="result-wrap"><p class="result">1-0</p></div></main>').locked);
 check("lichess game view without a clear result stays locked", fp("https://lichess.org/abcdEFGH", '<main class="round"></main>').locked);
 check("lichess analysis, studies and broadcasts are open", !fp("https://lichess.org/analysis", '<main class="analyse"><cg-board></cg-board></main>').locked && !fp("https://lichess.org/study/x", '<main class="analyse"></main>').locked);
+const liAi = '<div class="user-link online ruser ruser-top"><icon class="line"></icon><name>Stockfish level 5</name></div><div class="ruser-bottom ruser user-link"><a class="text ulpt" href="/@/me">me</a></div>';
+check("lichess game against Stockfish is open while it is played", !fp("https://lichess.org/abcdEFGH1234", `<main class="round"><div class="rclock running"></div><div class="rcontrols"><div class="ricons"></div></div>${liAi}</main>`).locked);
+check("lichess: a person called Stockfish-something is still a person", fp("https://lichess.org/abcdEFGH1234", '<main class="round"><div class="rclock running"></div><div class="ruser-top ruser"><a class="ulpt" href="/@/stockfishfan"><name>stockfishfan</name></a></div></main>').locked);
+check("lichess puzzle that is solved is open (lichess shows its own engine then)", !fp("https://lichess.org/training/abc", '<main class="puzzle"><div class="puzzle__feedback after"></div></main>').locked && fp("https://lichess.org/training/abc", '<main class="puzzle"><div class="puzzle__feedback play"></div></main>').locked);
 check("lichess puzzles, Streak, Storm and Racer are locked", ["https://lichess.org/training", "https://lichess.org/training/abc", "https://lichess.org/streak", "https://lichess.org/storm", "https://lichess.org/racer/x"].every((u) => fp(u).locked));
 check("lichess-based sites are recognised by their page structure", fp("https://playstrategy.org/xyz", '<main class="round"><cg-board></cg-board><div class="rclock running"></div></main>').locked);
 check("YouTube and other sites are never locked", !fp("https://www.youtube.com/watch?v=x").locked && !fp("https://example.com/").locked);
-check("the reason is explained in plain words", /game is being played/.test(fp("https://www.chess.com/play/online").reason) && /puzzles/.test(fp("https://lichess.org/training").reason));
+check("the reason is explained in plain words", /while you play another person/.test(fp("https://www.chess.com/play/online").reason) && /puzzles/.test(fp("https://lichess.org/training").reason));
 
 // ---------------- 2. licences (license.js) ----------------
 console.log("2. licence keys");
@@ -537,10 +553,11 @@ check("showing it again picks up where it was", FakeWorker.engine.sent.filter((m
 // ---------------- 4. the host page (content.js) ----------------
 console.log("4. host page: fair play, video frames, Follow");
 const contentCode = fs.readFileSync(`${SRC}/content.js`, "utf8");
+let ccGame = null; // what chess.com's own game object says (through the background)
 function hostPage(url, body = "<p>page</p>") {
   const d = new JSDOM(`<!doctype html><body>${body}</body>`, { url, runScripts: "outside-only", pretendToBeVisual: true });
   const hw = d.window;
-  hw.chrome = { runtime: { getURL: (p) => `chrome-extension://abc/${p}`, lastError: undefined, sendMessage: (m, cb) => setTimeout(() => cb && cb(m.type === "capture" ? { ok: true, dataUrl: "data:image/png;base64,AAAA" } : null), 0) } };
+  hw.chrome = { runtime: { getURL: (p) => `chrome-extension://abc/${p}`, lastError: undefined, sendMessage: (m, cb) => setTimeout(() => cb && cb(m.type === "capture" ? { ok: true, dataUrl: "data:image/png;base64,AAAA" } : m.type === "mainFen" && ccGame ? { fen: "8/8/8/8/8/8/8/4K2k w - - 0 1", src: "chess.com game", game: ccGame } : null), 0) } };
   hw.eval(fpCode);
   hw.eval(contentCode);
   const host = hw.document.querySelector("[data-pawnshot-host]");
@@ -565,6 +582,28 @@ check("a screenshot is refused too", H.out.some((m) => m.type === "captured" && 
 H.send({ type: "videoFrame", id: 5 });
 await sleep(30);
 check("and so is a video frame", H.out.some((m) => m.type === "videoFrame" && m.id === 5 && !m.ok && m.locked));
+{
+  const G = (url) => hostPage(url, '<wc-chess-board><div class="piece wk square-51"></div><div class="piece bk square-58"></div></wc-chess-board>');
+  ccGame = { result: "*", over: false, mode: "playing" };
+  const g = G("https://www.chess.com/game/live/9");
+  g.send({ type: "hello" });
+  await sleep(20);
+  check("a live game against a person: locked", g.out.filter((m) => m.type === "page").at(-1).locked);
+  ccGame = { result: "1-0", over: true, mode: "observing" };
+  g.send({ type: "snapshot", id: 21, auto: false });
+  await sleep(30);
+  check("the moment it ends, Snapshot works (it asks the page again, no waiting for the next check)", g.out.some((m) => m.type === "snapshot" && m.id === 21 && !m.locked && m.fen));
+  await waitFor(() => !g.out.filter((m) => m.type === "page").at(-1).locked, 2500);
+  check("and the lock lifts by itself", !g.out.filter((m) => m.type === "page").at(-1).locked);
+  g.hw.close();
+  ccGame = { result: "*", over: false, mode: "playing" };
+  const b = G("https://www.chess.com/play/computer");
+  b.send({ type: "hello" });
+  await sleep(20);
+  check("a game against a bot is never locked", !b.out.find((m) => m.type === "page").locked);
+  b.hw.close();
+  ccGame = null;
+}
 H.hw.eval(H.code); // toolbar icon again
 check("the toolbar icon still toggles the panel", H.host.style.display === "none");
 H.hw.eval(H.code);

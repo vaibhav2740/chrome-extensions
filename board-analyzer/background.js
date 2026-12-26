@@ -33,7 +33,13 @@ function mainWorldFen() {
     const boards = [...document.querySelectorAll('wc-chess-board, chess-board')];
     for (const el of boards) {
       const g = el.game;
-      if (g && typeof g.getFEN === 'function') return { fen: g.getFEN(), src: 'chess.com game' };
+      if (!g || typeof g.getFEN !== 'function') continue;
+      const read = (f) => { try { return f(); } catch (e) { return undefined; } };
+      // Whether the game (not the position on screen) is over, for the fair-play check: see fairplay.js.
+      const info = read(() => g.getPositionInfo()) || {};
+      const mode = read(() => g.getMode()) || {};
+      const game = { result: read(() => g.getResult()), over: info.gameOver === true, mode: typeof mode === 'string' ? mode : mode.name };
+      return { fen: g.getFEN(), src: 'chess.com game', game: JSON.parse(JSON.stringify(game)) };
     }
   } catch (e) {}
   try {

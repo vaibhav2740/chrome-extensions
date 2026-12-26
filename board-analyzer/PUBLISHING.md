@@ -105,7 +105,7 @@ Premium (unlimited Follow on a video, depth 30, 5 lines, more board colours) is 
 panel gear icon -> settings page -> "Plan" -> paste the key -> Activate. Chrome then asks once for permission
 to contact api.gumroad.com, which checks the key.
 Test key: <a separate key made for the reviewers, not your own>
-Fair play: the panel locks itself on a chess.com or lichess game in progress ("Game in progress"); that is intended.
+Fair play: the panel locks itself on a chess.com or lichess game in progress against another person ("Game in progress"); that is intended.
 ```
 
 **Account → trader status (EU):** you declared Non-Trader. The EU rule says a trader is someone acting "for purposes
@@ -157,7 +157,7 @@ exact size and adds a caption band over Chrome's tab bar:
 | 1 | A game video playing, panel open on the right, Follow on and a few moves in: move list, eval bar and best-move arrow visible | `python3 scripts/store-shot.py 1-follow "The board follows the video, move by move"` |
 | 2 | A page or picture with a board (an article, a puzzle image, a paused video), panel just after Snapshot with the lines showing | `python3 scripts/store-shot.py 2-snapshot "Scan any board: videos, screenshots, pictures"` |
 | 3 | The minimized pill (best move + eval) over the playing video | `python3 scripts/store-shot.py 3-pill "Out of the way while you watch"` |
-| 4 | A chess.com game against a bot, in progress, with the panel showing "Game in progress" | `python3 scripts/store-shot.py 4-fairplay "Fair play: off during live games"` |
+| 4 | A lichess or chess.com game against a person, in progress, with the panel showing "Game in progress" | `python3 scripts/store-shot.py 4-fairplay "Fair play: off during live games"` |
 | 5 | The settings page (gear icon), Free vs Premium | `python3 scripts/store-shot.py 5-plans "Free to use. Pay once for unlimited Follow"` |
 
 Which video: someone else's channel and face in your advert can get the listing reported. The clean way is your own:
@@ -205,10 +205,10 @@ After publishing:
 
 These can only be checked in a real browser, which I don't drive for you:
 
-- **Fair-play lock** on chess.com: start a game vs a bot and a 1-minute game: the panel must show "Game in progress"
-  and Snapshot must do nothing. After the game ends, the lock should lift (if it stays locked on chess.com's
-  end-of-game screen, send me that page's HTML around the clocks/result and I'll add the marker). Also check
-  lichess: an ongoing game, a finished one, /analysis, a puzzle.
+- **Fair-play lock** on chess.com: start a 1-minute game against a person: the panel must show "Game in progress"
+  and Snapshot must do nothing. When the game ends the lock should lift within two seconds, and stay off in game
+  review. A game against a bot must not lock at all. Also check lichess: an ongoing game against a person, one against
+  Stockfish (not locked), a finished one, /analysis, a puzzle (locked until solved).
 - **Video frames** on YouTube: Snapshot on a paused chess video should not blink the panel. On a site that forbids
   reading its video it falls back to a screenshot.
 - **Follow video, normal speed**: a few minutes on a game-analysis video. Watch the moves arrive; going back in the
