@@ -55,7 +55,7 @@ export function effectiveGlass(mode) {
   if (mode === 'on') return true;
   if (mode === 'off') return false;
   try {
-    if (window.matchMedia && window.matchMedia('(prefers-reduced-transparency: reduce)').matches) return false;
+    if (window.matchMedia && ['(prefers-reduced-transparency: reduce)', '(prefers-contrast: more)'].some((q) => window.matchMedia(q).matches)) return false;
   } catch (e) { /* unknown */ }
   return !weakDevice();
 }
@@ -66,6 +66,10 @@ export const saveGlassMode = (mode) => write('glassMode', mode);
 // ---------- compact view ----------
 export const loadCompact = () => read('compactMode', false, (v) => typeof v === 'boolean');
 export const saveCompact = (on) => write('compactMode', !!on);
+
+// ---------- the More section of the panel ----------
+export const loadMore = () => read('moreOpen', false, (v) => typeof v === 'boolean');
+export const saveMore = (on) => write('moreOpen', !!on);
 
 // ---------- board colours ----------
 export const loadTheme = () => read('boardTheme', 'classic', (v) => typeof v === 'string' && /^[a-z]+$/.test(v));

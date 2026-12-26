@@ -8,8 +8,8 @@ import { chesscomUrl, copyText, lichessUrl, openExternal } from './links.js';
 import { findLine, fmtScore, normalizeFen, pvToSan, scoreClass } from './notation.js';
 import { REGION, alignBoard, fastMove } from './video-track.js';
 import {
-  effectiveGlass, loadCompact, loadDepth, loadGlassMode, loadLines, loadTheme, onSettingsChange,
-  saveCompact, saveDepth, saveLines, weakDevice,
+  effectiveGlass, loadCompact, loadDepth, loadGlassMode, loadLines, loadMore, loadTheme, onSettingsChange,
+  saveCompact, saveDepth, saveLines, saveMore, weakDevice,
 } from './settings.js';
 import { FREE_LIMITS, THEMES, followLeft, limitsFor, loadPremium, scansLeft, themeAllowed, useFollow, useScan } from './plan.js';
 import { createScanner } from './scanner/client.js';
@@ -72,17 +72,6 @@ let impossible = null;
 function analyse() {
   if (!game || page.locked || !shown || editor.isOpen()) return;
   if (impossible || game.isGameOver()) engine.stop(); else engine.analyse(curFen);
-}
-
-// ---------- turn override ----------
-
-function applyTurnOverride(fen) {
-  const o = $('turn').value;
-  if (o === 'auto') return fen;
-  const f = fen.split(' ');
-  f[1] = o;
-  f[3] = '-';
-  return f.join(' ');
 }
 
 // ---------- compact view, style, board colours ----------
@@ -199,7 +188,6 @@ function tryMove(from, to, promotion) {
   if (!m) return false;
   history.push({ fen: curFen, lastMove });
   future = [];
-  $('turn').value = 'auto';
   ownWork = true;
   setPosition(g.fen(), 'played on panel: ' + m.san, { lastMove: { from, to } });
   if (stopFollowing()) setStatus('Follow paused while you play moves here. Press Snapshot to go back to the real position.');
@@ -247,7 +235,6 @@ function undoMove() {
   const prev = history.pop();
   if (!prev) return;
   future.push({ fen: curFen, lastMove });
-  $('turn').value = 'auto';
   setPosition(prev.fen, 'undo', { lastMove: prev.lastMove });
 }
 
@@ -258,14 +245,12 @@ function redoMove() {
     // following a video and looking back: → at the end catches up with the video
     if (follow.mode && track.live && !atLive()) {
       history.push({ fen: curFen, lastMove });
-      $('turn').value = 'auto';
       setPosition(track.live, `${followed()}: caught up`, { lastMove: track.liveLast });
       track.live = curFen;
     }
     return;
   }
   history.push({ fen: curFen, lastMove });
-  $('turn').value = 'auto';
   setPosition(next.fen, 'redo', { lastMove: next.lastMove });
 }
 
@@ -450,6 +435,7 @@ function whiteShare(top) {
 }
 
 function renderAnalysis() {
+  document.body.style.setProperty('--lines', String(Math.min(limits.maxLines, +$('multipv').value || 3)));
   if (barMode) { pushBar(); return; }
   const lines = page.locked ? [] : engine.lines;
   const top = lines[0];
@@ -494,6 +480,19 @@ function renderAnalysis() {
   renderBoard();
 }
 
+// Whose move it is, on the card. `turnGuess`: nothing in the picture said so.
+let turnGuess = false;
+function renderTurn() {
+  const over = !game || game.isGameOver() || !!impossible;
+  $('turnBtn').hidden = over;
+  if (over) return;
+  const black = game.turn() === 'b';
+  $('turnBtn').className = (black ? 'b' : 'w') + (turnGuess ? ' guess' : '');
+  $('turnText').textContent = `${black ? 'Black' : 'White'} to move${turnGuess ? '?' : ''}`;
+  $('turnBtn').title = turnGuess ? 'A guess: the picture does not show whose move it is. Click to change it' : 'Whose move it is. Click to change it';
+  $('turnBtn').setAttribute('aria-label', `${$('turnText').textContent}. Change it`);
+}
+
 function setStatus(msg, err = false) {
   $('status').textContent = msg;
   $('status').className = err ? 'err' : '';
@@ -504,19 +503,11 @@ function setStatus(msg, err = false) {
 // opts: lastMove (highlight), scanWeak (squares to outline: the position came from a picture),
 //       keep (same pieces as before: leave the scan note and outlines alone)
 function setPosition(rawFen, src, opts = {}) {
-  let fen, next, wrongTurn = null;
-  const check = () => { next = new Chess(fen); return checkPosition(gridFromGame(next), next.turn()); };
+  let fen, next;
   try {
-    fen = applyTurnOverride(normalizeFen(rawFen));
-    impossible = check();
-    if (impossible && $('turn').value !== 'auto') { // it can only be the other side's move
-      const side = $('turn').value === 'w' ? 'White' : 'Black';
-      $('turn').value = 'auto';
-      const why = impossible;
-      fen = normalizeFen(rawFen);
-      impossible = check();
-      if (!impossible) wrongTurn = `It cannot be ${side} to move here. ${why}`;
-    }
+    fen = normalizeFen(rawFen);
+    next = new Chess(fen);
+    impossible = checkPosition(gridFromGame(next), next.turn());
   } catch (e) {
     setStatus('Invalid position: ' + (e.message || e), true);
     return false;
@@ -532,9 +523,10 @@ function setPosition(rawFen, src, opts = {}) {
   if (pendingPromo) { pendingPromo = null; $('promo').hidden = true; $('promo').innerHTML = ''; }
   $('fen').value = fen;
   if (impossible) setStatus('This cannot be a real position, so it is not analysed. ' + impossible, true);
-  else if (wrongTurn) setStatus(wrongTurn, true);
   else setStatus(src ? 'Source: ' + src : '');
   if (impossible || game.isGameOver()) engine.stop(); else analyse();
+  turnGuess = !!opts.guess;
+  renderTurn();
   renderBoard();
   renderAnalysis();
   renderMoves();
@@ -564,6 +556,7 @@ function showNote({ kind = 'info', text, actions = [] }) {
 
 function hideNote() {
   $('scanNote').hidden = true;
+  $('noteText').textContent = $('noteActions').textContent = '';
   lastShot = null; // the picture is only kept while its note can still offer to select the board on it
 }
 
@@ -576,7 +569,7 @@ $('noteClose').onclick = () => {
 // While a game is being played on this tab, nothing is read and nothing is analysed. The host (content.js) decides;
 // every read it is asked for is refused while locked, so this is only what the panel shows.
 
-const LOCKABLE = ['snap', 'editBtn', 'pictureBtn', 'auto', 'undo', 'redo', 'flip', 'fen', 'go', 'openLichess', 'openChesscom', 'copyFen', 'turn', 'depthMax', 'multipv'];
+const LOCKABLE = ['snap', 'editBtn', 'pictureBtn', 'auto', 'undo', 'redo', 'flip', 'fen', 'go', 'openLichess', 'openChesscom', 'copyFen', 'turnBtn', 'depthMax', 'multipv', 'moreBtn'];
 
 function applyLock() {
   const on = !!page.locked;
@@ -609,11 +602,10 @@ function applyLock() {
 let wasLocked = false;
 
 function updateFollowChip() {
-  const label = $('followLabel');
-  const chip = $('followChip');
-  if (page.board) { label.textContent = 'Follow'; chip.title = 'Keep the board in step with the board on this page'; }
-  else if (page.video) { label.textContent = premium ? 'Follow video' : 'Follow video ★'; chip.title = 'Keep the board in step with the video as it plays'; }
-  else { label.textContent = 'Follow'; chip.title = 'Follow works on chess.com and lichess boards, and on videos'; }
+  const chip = $('followChip'), on = !!follow.mode;
+  document.body.classList.toggle('can-follow', on || page.board || page.video);
+  $('followLabel').textContent = on ? 'Following' : page.video && !page.board ? 'Follow video' : 'Follow';
+  chip.title = on ? 'Following. Click to stop' : page.board ? 'Keep the board in step with the board on this page' : 'Keep the board in step with the video as it plays';
 }
 
 // ---------- reading the page, a video or the screen ----------
@@ -697,14 +689,13 @@ function followPage(d) {
   const base = track.live, place = fen.split(' ')[0];
   const jump = () => {
     history = []; future = [];
-    $('turn').value = 'auto';
     if (!setPosition(fen, d.src)) return;
     Object.assign(track, { live: curFen, liveLast: null, recent: [] });
     renderLive();
   };
   if (!base) { jump(); return; }
   if (place === base.split(' ')[0]) { // the same pieces: only the turn or castling is better known now
-    if (atLive()) { $('turn').value = 'auto'; setPosition(fen, d.src, { keep: true, lastMove }); track.live = curFen; } else track.live = fen;
+    if (atLive()) { setPosition(fen, d.src, { keep: true, lastMove }); track.live = curFen; } else track.live = fen;
     return;
   }
   const at = (same) => {
@@ -918,7 +909,7 @@ const weakSquares = (res, black) => {
 };
 
 // Whose move it is. The coloured squares of the last move say so when the picture shows them (`known`); otherwise it
-// is a guess, and the note offers to change it.
+// is a guess, and the card says so ("White to move?", one click changes it).
 function readTurn(res, grid) {
   const m = res.moved;
   const turn = m && (m.white ? 'b' : 'w');
@@ -938,8 +929,7 @@ function otherTurn() {
   const f = curFen.split(' ');
   f[1] = turn;
   f[3] = '-';
-  $('turn').value = 'auto';
-  setPosition(f.join(' '), `${turn === 'w' ? 'White' : 'Black'} to move`, { keep: true, lastMove });
+  setPosition(f.join(' '), undefined, { keep: true, lastMove });
   if (live) { track.live = curFen; if (track.refFen) track.refFen = curFen; }
 }
 
@@ -966,17 +956,16 @@ function applyScan(out) {
     return;
   }
   const following = follow.mode === 'video' && out.source === 'video';
-  adopt({ grid, flipped: black, turn, known, last, castle, weak, src: `scanned from the ${out.source}`, unsure: res.orientationUnsure, verb: following ? 'Following the video' : `Scanned from the ${out.source}`, video: out.source === 'video' });
+  adopt({ grid, flipped: black, turn, known, last, castle, weak, src: `scanned from the ${out.source}`, unsure: res.orientationUnsure, verb: following ? 'Following the video' : `Scanned from the ${out.source}` });
 }
 
 // Put a position on the board and say what it is.
-function adopt({ grid, flipped: view, turn, known = true, last = null, castle, weak, src, unsure, verb, video }) {
+function adopt({ grid, flipped: view, turn, known = true, last = null, castle, weak, src, unsure, verb }) {
   history = []; future = [];
-  $('turn').value = 'auto';
   flipped = view; // show the board the way the picture showed it
   lastAutoFen = null;
   if (follow.mode !== 'video') stopFollowing();
-  setPosition(fenFrom({ grid, turn, castle }), src, { scanWeak: weak, lastMove: last });
+  setPosition(fenFrom({ grid, turn, castle }), src, { scanWeak: weak, lastMove: last, guess: !known });
   if (follow.mode === 'video') { // what the video shows is now what the board shows, this way up
     Object.assign(track, { live: curFen, liveLast: last, recent: [], black: view, unverified: 0 });
     renderLive();
@@ -986,13 +975,12 @@ function adopt({ grid, flipped: view, turn, known = true, last = null, castle, w
   if (weak.size) parts.push(`${weak.size} uncertain square${weak.size > 1 ? 's' : ''} outlined.`);
   const doubtful = unsure || weak.size > 0;
   const actions = [{ label: 'Edit', run: editCurrent }];
-  const other = turn === 'w' ? 'b' : 'w';
-  if (!known && !checkPosition(grid, other)) actions.unshift({ label: `${other === 'w' ? 'White' : 'Black'}’s move`, run: () => { otherTurn(); hideNote(); } });
   if (unsure) actions.push({ label: 'Wrong way up', run: turnAround });
   if (doubtful && lastShot) actions.push({ label: 'Select board…', run: openCrop });
-  if (video && follow.mode !== 'video') actions.push({ label: premium ? 'Follow video' : 'Follow video ★', run: () => { $('auto').checked = true; $('auto').onchange(); } });
   if (!premium && left <= 3) parts.push(`${left} free scan${left === 1 ? '' : 's'} left today.`);
-  showNote({ kind: doubtful ? 'warn' : 'info', text: parts.join(' '), actions });
+  // a clean read needs no box with buttons: the board and the card say it all
+  if (doubtful || (!premium && left <= 3)) showNote({ kind: doubtful ? 'warn' : 'info', text: parts.join(' '), actions });
+  else hideNote();
 }
 
 // The reader guessed the wrong side at the bottom: the same pieces, seen from the other end.
@@ -1028,6 +1016,7 @@ const SEEK_EDGE = 1280; // pictures looked at while the board is off screen are 
 
 function setFollowState(state) {
   follow.state = state;
+  updateFollowChip();
   renderLive();
 }
 
@@ -1073,7 +1062,6 @@ function playLive(moves, weak = null) {
     let fen = curFen, lm = lastMove;
     for (const m of moves) { history.push({ fen, lastMove: lm }); fen = m.fen; lm = { from: m.from, to: m.to }; }
     future = [];
-    $('turn').value = 'auto';
     setPosition(fen, `${followed()}: ` + moves.map((m) => m.san).join(' '), { lastMove: lm, scanWeak: weak && weak.size ? weak : null });
   } else {
     for (const m of moves) future.unshift({ fen: m.fen, lastMove: { from: m.from, to: m.to } });
@@ -1087,14 +1075,13 @@ function playLive(moves, weak = null) {
 
 // A position that is not a few moves on from the last one (the video cut to another game, or jumped).
 // fresh: a new game (the starting position, or another board): the moves so far are not part of it.
-function jumpLive(fen, weak, fresh = false, last = null) {
+function jumpLive(fen, weak, fresh = false, last = null, known = true) {
   if (atLive()) {
     if (fresh) history = [];
     else if (curFen) history.push({ fen: curFen, lastMove });
     future = [];
-    $('turn').value = 'auto';
     flipped = track.black;
-    setPosition(fen, fresh ? 'video: new game' : 'from the video', { scanWeak: weak && weak.size ? weak : null, lastMove: last });
+    setPosition(fen, fresh ? 'video: new game' : 'from the video', { scanWeak: weak && weak.size ? weak : null, lastMove: last, guess: !known });
     track.live = curFen;
   } else {
     track.live = fen;
@@ -1363,6 +1350,8 @@ function followResult(out, d = null) {
     if (seen && seen.known) {
       if (seen.turn !== game.turn()) otherTurn();
       lastMove = track.liveLast = seen.last;
+      turnGuess = false;
+      renderTurn();
       renderBoard();
     }
     return;
@@ -1406,7 +1395,7 @@ function followResult(out, d = null) {
   }
   // not a few moves away: the video jumped, or a misread. Only take it if it is a real position and fairly sure.
   const v = view(res.orientationUnsure ? cur : read);
-  const { turn, last } = readTurn(res, v.grid);
+  const { turn, known, last } = readTurn(res, v.grid);
   if (checkPosition(v.grid, turn) || v.weak.size > 3) { followMiss(); return; }
   // A few squares different and yet no line of moves leads there, or squares the reader is not sure about: most often
   // a piece caught in the air or a hand over the board. Look twice before believing it. (A new game, or a picture that
@@ -1419,7 +1408,7 @@ function followResult(out, d = null) {
   }
   track.doubt = null;
   track.black = v.black;
-  jumpLive(fenFrom({ grid: v.grid, turn, castle: homeCastling(v.grid) }), v.weak, fresh || v.placement === START_PLACEMENT, last);
+  jumpLive(fenFrom({ grid: v.grid, turn, castle: homeCastling(v.grid) }), v.weak, fresh || v.placement === START_PLACEMENT, last, known);
   settle(v);
 }
 
@@ -1536,7 +1525,6 @@ function catchUp() {
   if (k >= 0) { goTo(k); return; }
   history.push({ fen: curFen, lastMove });
   future = [];
-  $('turn').value = 'auto';
   setPosition(track.live, `${followed()}: caught up`, { lastMove: track.liveLast });
   track.live = curFen;
 }
@@ -1603,7 +1591,6 @@ function goTo(i) {
   if (i < 0 || i >= line.length || i === history.length) return;
   history = line.slice(0, i);
   future = line.slice(i + 1).reverse();
-  $('turn').value = 'auto';
   setPosition(line[i].fen, 'move list', { lastMove: line[i].lastMove });
 }
 
@@ -1687,7 +1674,7 @@ function renderLive() {
     cls = 'behind';
     text = n ? `${n} move${n === 1 ? '' : 's'} behind the ${followed()}` : `Behind the ${followed()}`;
   }
-  el.className = `live ${cls}`;
+  el.className = `live ${cls}${follow.others.length > 1 ? ' many' : ''}`;
   $('liveText').textContent = text;
   $('liveCatch').hidden = !behind;
   $('liveNext').hidden = follow.others.length < 2 || follow.state === 'start';
@@ -1724,7 +1711,6 @@ const editor = createEditor({
   onDone: ({ grid, turn, castle, flipped: view }) => {
     if (curFen) history.push({ fen: curFen, lastMove });
     future = [];
-    $('turn').value = 'auto';
     flipped = view;
     const wasFollowing = stopFollowing();
     ownWork = true;
@@ -1838,6 +1824,18 @@ document.addEventListener('drop', (e) => {
   if (f) acceptPicture(f);
 });
 
+// ---------- More ----------
+function showMore(on, remember = true) {
+  $('more').hidden = !on;
+  $('moreBtn').setAttribute('aria-expanded', on ? 'true' : 'false');
+  if (remember) saveMore(on);
+}
+$('moreBtn').onclick = () => {
+  const on = $('more').hidden;
+  showMore(on);
+  if (on && $('more').scrollIntoView) $('more').scrollIntoView({ block: 'nearest' });
+};
+
 // ---------- wiring ----------
 
 $('snap').onclick = snapshot;
@@ -1848,11 +1846,11 @@ const pasteFen = () => { ownWork = true; setPosition($('fen').value); };
 $('go').onclick = pasteFen;
 $('fen').addEventListener('keydown', (e) => { if (e.key === 'Enter') pasteFen(); });
 $('flip').onclick = () => { flipped = !flipped; renderBoard(); renderAnalysis(); };
-$('turn').onchange = () => curFen && setPosition(curFen, undefined, { keep: true });
+$('turnBtn').onclick = otherTurn;
 $('multipv').onchange = () => {
   if (+$('multipv').value > limits.maxLines) { $('multipv').value = String(limits.maxLines); openUpsell('depth'); }
   saveLines(+$('multipv').value);
-  if (curFen) setPosition(curFen, undefined, { keep: true });
+  if (curFen) setPosition(curFen, undefined, { keep: true, lastMove, guess: turnGuess });
 };
 $('depthMax').onchange = () => {
   let d = Math.round(+$('depthMax').value || 20);
@@ -1860,7 +1858,7 @@ $('depthMax').onchange = () => {
   d = Math.max(8, d);
   $('depthMax').value = String(d);
   saveDepth(d);
-  if (curFen) setPosition(curFen, undefined, { keep: true });
+  if (curFen) setPosition(curFen, undefined, { keep: true, lastMove, guess: turnGuess });
 };
 
 $('openLichess').onclick = () => curFen && openExternal(lichessUrl(curFen, flipped));
@@ -1880,7 +1878,8 @@ onSettingsChange((ch) => {
 });
 
 async function boot() {
-  const [mode, isCompact, theme, depth, lines] = await Promise.all([loadGlassMode(), loadCompact(), loadTheme(), loadDepth(), loadLines()]);
+  const [mode, isCompact, theme, depth, lines, more] = await Promise.all([loadGlassMode(), loadCompact(), loadTheme(), loadDepth(), loadLines(), loadMore()]);
+  showMore(more, false);
   glassMode = mode; applyGlass();
   compact = isCompact; applyCompact();
   themeName = theme;

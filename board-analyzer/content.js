@@ -412,8 +412,7 @@
   const bar = document.createElement('div');
   bar.title = 'Drag to move · double-click for only the eval bar';
   bar.style.cssText = 'display:flex;align-items:center;gap:10px;height:46px;padding:0 10px 0 18px;box-sizing:border-box;' +
-    'cursor:grab;user-select:none;-webkit-user-select:none;touch-action:none;' +
-    'background:linear-gradient(180deg,rgba(255,255,255,.07),rgba(255,255,255,0));';
+    'cursor:grab;user-select:none;-webkit-user-select:none;touch-action:none;';
   const logo = document.createElement('img');
   logo.src = chrome.runtime.getURL('icons/48.png');
   logo.alt = '';
@@ -473,7 +472,7 @@
   const BASIC_BG = '#1e212d';
   function autoGlass() {
     try {
-      if (window.matchMedia && window.matchMedia('(prefers-reduced-transparency: reduce)').matches) return false;
+      if (window.matchMedia && ['(prefers-reduced-transparency: reduce)', '(prefers-contrast: more)'].some((q) => window.matchMedia(q).matches)) return false;
       if (navigator.deviceMemory && navigator.deviceMemory <= 2) return false;
       if (navigator.hardwareConcurrency && navigator.hardwareConcurrency <= 2) return false;
     } catch (e) { /* unknown: assume capable */ }
@@ -507,7 +506,8 @@
     host.style.webkitBackdropFilter = blur;
     host.style.background = !glassOn ? BASIC_BG : dragging ? GLASS_DRAG_BG : GLASS_BG;
     host.style.boxShadow = glassOn
-      ? '0 26px 64px rgba(0,0,0,.45),0 4px 14px rgba(0,0,0,.28),inset 0 1px 0 rgba(255,255,255,.24)'
+      // the light catches the rim (brightest along the top); a large pane casts a deep, soft shadow
+      ? '0 24px 60px rgba(0,0,0,.38),0 3px 12px rgba(0,0,0,.24),inset 0 1px 1px rgba(255,255,255,.34),inset 0 0 0 .5px rgba(255,255,255,.12),inset 0 -1px 1px rgba(255,255,255,.08)'
       : '0 10px 28px rgba(0,0,0,.5),inset 0 1px 0 rgba(255,255,255,.10)';
     host.style.borderRadius = '32px';
     // Behind the bar the panel keeps running, one see-through pixel large. It must stay on the page and on screen:

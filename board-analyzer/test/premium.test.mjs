@@ -228,7 +228,7 @@ check("Esc closes the Premium sheet", !w.document.body.classList.contains("upsel
 check("the engine never searches past the free limits", FakeWorker.engine.sent.filter((m) => /^go depth/.test(String(m))).every((m) => +String(m).split(" ")[2] <= 20) && FakeWorker.engine.sent.filter((m) => /MultiPV/.test(String(m))).every((m) => +String(m).split(" ").at(-1) <= 3));
 reply({ type: "page", site: null, locked: false, board: false, video: true });
 await sleep(10);
-check("on a video page the Follow chip offers to follow the video (★ = Premium)", $("followLabel").textContent === "Follow video ★");
+check("on a video page the Follow chip offers to follow the video ", $("followLabel").textContent === "Follow video" && w.document.body.classList.contains("can-follow"));
 store.followQuota = { day: today, used: 600000 };
 $("auto").checked = true; $("auto").onchange();
 await waitFor(() => w.document.body.classList.contains("upsell"));
@@ -270,7 +270,7 @@ await waitFor(() => count("followStart") > 0);
 const start = last("followStart");
 check("then tells the host where the board is in the video (fractions of the frame)", start && start.board.map((v) => v.toFixed(3)).join() === "0.250,0.125,0.750,0.875", JSON.stringify(start));
 check("the position from the video is on the board and Follow stays on", fenNow().startsWith(START + " w") && $("auto").checked);
-check("a note offers Edit, but not a second Follow button", !$("scanNote").hidden && ![...$("noteActions").children].some((b) => /Follow/.test(b.textContent)));
+check("the button says Following, and a clean read needs no note", $("followLabel").textContent === "Following" && $("scanNote").hidden);
 const scans = () => FakeWorker.scan.sent.filter((m) => m.type === "scan");
 nextResult = () => read(AFTER_E4);
 const doneBefore = count("followDone");
@@ -422,7 +422,7 @@ console.log("3f. Follow a broadcast: the board comes and goes");
   reply({ type: "videoFrame", id: last("videoFrame").id, ok: true, blob: blob(), size: [1280, 720] });
   await waitFor(() => count("followStart") > fs0);
   check("the host is asked to outline the board that is followed", last("followStart").mark === true && last("followStart").board.map((v) => v.toFixed(3)).join() === "0.250,0.125,0.750,0.875");
-  check("the strip says Live and the note says the video is followed", $("live").classList.contains("ok") && /Live/.test($("liveText").textContent) && /Following the video/.test($("noteText").textContent), $("liveText").textContent + " | " + $("noteText").textContent);
+  check("the strip says Live and the button says Following", $("live").classList.contains("ok") && /Live/.test($("liveText").textContent) && $("followLabel").textContent === "Following", $("liveText").textContent + " | " + $("noteText").textContent);
   check("there is no move list before a move is played", $("moves").hidden && fenNow().startsWith(START + " w"));
 
   await sharp(START, seen(START), { seed: 11 });
