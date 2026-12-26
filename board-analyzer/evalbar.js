@@ -60,6 +60,7 @@ button svg { width: 15px; height: 15px; display: block; fill: none; stroke: curr
 .turn { height: 24px; margin-top: 8px; padding: 0 10px 0 8px; gap: 6px; font-size: 11px; background: rgba(255,255,255,.09); }
 .turn::before { content: ''; width: 9px; height: 9px; border-radius: 50%; background: #fff; box-shadow: 0 0 0 1px rgba(255,255,255,.5); }
 .turn.b::before { background: #17181e; }
+.turn.guess { color: #ffd08a; background: rgba(255,159,10,.18); }
 @media (prefers-reduced-motion: reduce) { .fill, .pod { transition: none; } .dot { animation: none !important; } }
 `;
   const svg = (d) => `<svg viewBox="0 0 16 16" aria-hidden="true">${d}</svg>`;
@@ -271,8 +272,8 @@ button svg { width: 15px; height: 15px; display: block; fill: none; stroke: curr
       q('.txt').textContent = d.text || '';
       const turn = q('.turn');
       turn.hidden = !d.turn;
-      turn.className = 'turn ' + (d.turn || '');
-      turn.textContent = d.turn === 'b' ? 'Black to move' : 'White to move';
+      turn.className = `turn ${d.turn || ''}${d.guess ? ' guess' : ''}`;
+      turn.textContent = `${d.turn === 'b' ? 'Black' : 'White'} to move${d.guess ? '?' : ''}`;
       const main = q('.main');
       main.textContent = d.following ? 'Pause' : 'Follow';
       main.hidden = d.state === 'locked';

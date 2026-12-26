@@ -269,6 +269,17 @@ check("a guessed side to move can be corrected with one click, and is no longer 
 nextResult = () => result({ moved: { from: [7, 5], to: [4, 2], white: true } });
 await screenSnapshot({ shift: true });
 check("when the picture shows the last move (Bc4), it is the other side's turn, the move is marked, and nothing is asked", fenNow().startsWith(ITALIAN + " b") && $("scanNote").hidden && $("turnText").textContent === "Black to move" && [...boardEl.querySelectorAll(".sq.last")].map((d) => d.dataset.sq).sort().join() === "c4,f1", fenNow() + $("turnText").textContent);
+nextResult = () => result({ clock: "top" });
+await screenSnapshot({ shift: true });
+check("when it shows the upper player's clock lit, it is Black's turn, and that is not a guess", fenNow().startsWith(ITALIAN + " b") && $("turnText").textContent === "Black to move" && !$("turnBtn").classList.contains("guess"), fenNow() + $("turnText").textContent);
+nextResult = () => result({ clock: "bottom" });
+await screenSnapshot({ shift: true });
+check("the lower one: White's", fenNow().startsWith(ITALIAN + " w") && $("turnText").textContent === "White to move", $("turnText").textContent);
+nextResult = () => result({ clock: "bottom", moved: { from: [7, 5], to: [4, 2], white: true } });
+await screenSnapshot({ shift: true });
+check("the last move counts for more than a clock", fenNow().startsWith(ITALIAN + " b") && $("turnText").textContent === "Black to move", $("turnText").textContent);
+nextResult = () => result();
+await screenSnapshot({ shift: true });
 check("no outlines when the reader is sure", weakNow() === "");
 check("the board shows the pieces", pieceAt("e1") === "White king" && pieceAt("a8") === "Black rook" && pieceAt("e4") === "White pawn");
 check("button label followed the stages and is back to normal", idle() && $("snapLabel").textContent === "Snapshot");

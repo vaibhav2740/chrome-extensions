@@ -14,6 +14,7 @@ import {
 import { FREE_LIMITS, THEMES, followLeft, limitsFor, loadPremium, scansLeft, themeAllowed, useFollow, useScan } from './plan.js';
 import { createScanner } from './scanner/client.js';
 import { gridToPlacement, placementToGrid, rotateGrid } from './scanner/core.js';
+import { ClockWatch } from './scanner/clock.js';
 import { checkBoard } from './scanner/grid.js';
 
 export { chesscomUrl, lichessUrl }; // handy for tests and other pages
@@ -375,7 +376,7 @@ function pushBar(done = false) {
   const now = e.fen === curFen; // the best move belongs to one position only
   const msg = {
     type: 'eval', ...barState(), pct: e.pct, score: e.score || '', full: e.full || '', best: now ? e.best : '', depth: now ? e.depth : 0, over: !!e.over,
-    black: flipped, turn: barEval && !over ? game.turn() : null, following: !!follow.mode, boards: follow.others.length,
+    black: flipped, turn: barEval && !over ? game.turn() : null, guess: turnGuess, following: !!follow.mode, boards: follow.others.length,
   };
   const key = JSON.stringify(msg);
   if (key === barSent) return;
@@ -501,7 +502,8 @@ function setStatus(msg, err = false) {
 
 // opts: lastMove (highlight), scanWeak (squares to outline: the position came from a picture),
 //       keep (same pieces as before: leave the scan note and outlines alone),
-//       live (this is what the followed video or page shows now)
+//       live (this is what the followed video or page shows now),
+//       guess (whose move it is is not known), leaned (...but the engine has been asked which side is likelier)
 function setPosition(rawFen, src, opts = {}) {
   let fen, next;
   try {
@@ -525,8 +527,8 @@ function setPosition(rawFen, src, opts = {}) {
   $('fen').value = fen;
   if (impossible) setStatus('This cannot be a real position, so it is not analysed. ' + impossible, true);
   else setStatus(src ? 'Source: ' + src : '');
-  if (impossible || game.isGameOver()) engine.stop(); else analyse();
   turnGuess = !!opts.guess;
+  if (impossible || game.isGameOver()) engine.stop(); else if (turnGuess && !opts.leaned) lean(); else analyse();
   renderTurn();
   renderBoard();
   renderAnalysis();
@@ -906,28 +908,103 @@ const weakSquares = (res, black) => {
   return weak;
 };
 
-// Whose move it is. The coloured squares of the last move say so when the picture shows them (`known`); otherwise it
-// is a guess, and the card says so ("White to move?", one click changes it).
-function readTurn(res, grid) {
+// Whose move it is. A picture has no "White to move" in it, but it often shows it all the same (`known`):
+//   1. the two coloured squares of the last move
+//   2. the players' clocks: the one that runs is lit (scanner/clock.js)
+//   3. only one side can be to move (the other king is in check), or it is the starting position
+// Otherwise it is a guess, and the card says so ("White to move?", one click changes it): the side for which the game
+// is closer to level (lean), until a clock is seen ticking (watchClocks) or a move is played.
+function readTurn(res, grid, black) {
   const m = res.moved;
-  const turn = m && (m.white ? 'b' : 'w');
-  if (m && !checkPosition(grid, turn)) {
-    return { turn, known: true, last: { from: squareName(m.from[0], m.from[1]), to: squareName(m.to[0], m.to[1]) } };
+  if (m && !checkPosition(grid, m.white ? 'b' : 'w')) {
+    return { turn: m.white ? 'b' : 'w', known: true, last: { from: squareName(m.from[0], m.from[1]), to: squareName(m.to[0], m.to[1]) } };
   }
-  return { turn: guessTurn(grid), known: gridToPlacement(grid) === START_PLACEMENT, last: null };
+  const lit = res.clock && sideAt(res.clock, black);
+  if (lit && !checkPosition(grid, lit)) return { turn: lit, known: true, last: null };
+  const turn = guessTurn(grid);
+  return { turn, known: gridToPlacement(grid) === START_PLACEMENT || onlyOneSide(grid), last: null };
+}
+const sideAt = (end, black) => ((end === 'bottom') !== !!black ? 'w' : 'b');
+const onlyOneSide = (grid) => !checkPosition(grid, 'w') !== !checkPosition(grid, 'b');
+
+// Nothing in the picture says whose move it is. Most positions in most games are fairly level, and it is rarely the
+// move of someone who could simply take a piece: of the two, the side for which the engine sees the smaller advantage
+// either way was right in 401 of 555 positions from real games, against half for a fixed guess.
+const LEAN_DEPTH = 9;
+let leanTimer = null;
+function lean() {
+  clearTimeout(leanTimer);
+  if (!game || page.locked || !shown || editor.isOpen()) return;
+  const fen = curFen, turn = game.turn() === 'w' ? 'b' : 'w';
+  if (checkPosition(gridFromGame(game), turn)) { analyse(); return; }
+  const f = fen.split(' ');
+  let answered = false;
+  const go = (scores) => {
+    if (answered) return;
+    answered = true;
+    clearTimeout(leanTimer);
+    if (curFen !== fen) return;
+    if (turnGuess && scores && scores[0] != null && scores[1] != null && scores[1] < scores[0]) turnTo(turn, { guess: true, leaned: true });
+    else analyse();
+  };
+  leanTimer = setTimeout(() => go(null), 1500); // an engine that is still loading: do not wait for it
+  engine.probe([fen, [f[0], turn, f[2], '-', '0', '1'].join(' ')], LEAN_DEPTH, go);
+}
+
+// The clocks beside the board in a playing video: the one that ticks says whose move it is. Looked at for a few
+// seconds, while the panel already shows its best guess. scanned: the position is from the whole picture just taken.
+const clocks = { run: 0 };
+async function watchClocks(board, scanned = true) {
+  const run = ++clocks.run, place = curFen && curFen.split(' ')[0], black = flipped, t0 = Date.now();
+  const on = () => run === clocks.run && turnGuess && shown && !page.locked && page.video && !editor.isOpen() && curFen.split(' ')[0] === place;
+  let watch = new ClockWatch(scanned), first = scanned, looked = 0;
+  while (board && on() && looked < 9000 && Date.now() - t0 < 60000) {
+    const d = await ask('clockLook', 'clockLook', 2500, null, { board, first });
+    if (!d || !d.ok || !on()) return;
+    if (d.px) {
+      const seen = watch.add(d);
+      if (seen === 'moved') {
+        if (follow.mode !== 'video') return; // the video has gone on; this position is not on screen any more
+        watch = new ClockWatch(); // Follow says whether that was a move
+      } else if (seen) {
+        sureOf(sideAt(seen, black), 'the clock');
+        return;
+      }
+    }
+    first = false;
+    const gap = d.paused ? 1000 : 280;
+    if (!d.paused) looked += gap;
+    await new Promise((resolve) => setTimeout(resolve, gap));
+  }
+}
+// Whose move it is, now for certain.
+function sureOf(turn, why) {
+  if (!game || !turnGuess) return;
+  if (turn !== game.turn()) {
+    if (checkPosition(gridFromGame(game), turn)) return;
+    turnTo(turn);
+    setStatus(`${turn === 'w' ? 'White' : 'Black'} to move, says ${why}.`);
+    return;
+  }
+  turnGuess = false;
+  renderTurn();
+  pushBar();
 }
 
 // The same position with the other side to move (when that is possible).
 function otherTurn() {
   if (!game || page.locked) return;
-  const grid = gridFromGame(game), turn = game.turn() === 'w' ? 'b' : 'w';
-  const bad = checkPosition(grid, turn);
+  const turn = game.turn() === 'w' ? 'b' : 'w';
+  const bad = checkPosition(gridFromGame(game), turn);
   if (bad) { setStatus(`It cannot be ${turn === 'w' ? 'White' : 'Black'} to move here. ${bad}`, true); return; }
+  turnTo(turn);
+}
+function turnTo(turn, opts = {}) {
   const live = follow.mode && atLive();
   const f = curFen.split(' ');
   f[1] = turn;
   f[3] = '-';
-  setPosition(f.join(' '), undefined, { keep: true, lastMove, live });
+  setPosition(f.join(' '), undefined, { ...opts, keep: true, lastMove, live });
   if (live && track.refFen) track.refFen = curFen;
 }
 
@@ -938,7 +1015,7 @@ function applyScan(out) {
   const black = res.bottom === 'black';
   const grid = black ? rotateGrid(res.grid) : res.grid;
   const weak = weakSquares(res, black);
-  const { turn, known, last } = readTurn(res, grid);
+  const { turn, known, last } = readTurn(res, grid, black);
   const castle = homeCastling(grid);
   const select = { label: 'Select board…', run: openCrop };
   if (checkPosition(grid, turn)) {
@@ -978,6 +1055,8 @@ function adopt({ grid, flipped: view, turn, known = true, last = null, castle, w
   // a clean read needs no box with buttons: the board and the card say it all
   if (doubtful || (!premium && left <= 3)) showNote({ kind: doubtful ? 'warn' : 'info', text: parts.join(' '), actions });
   else hideNote();
+  // the picture did not say whose move it is: a playing video still can
+  if (turnGuess && src === 'scanned from the video') watchClocks(videoBoard);
 }
 
 // The reader guessed the wrong side at the bottom: the same pieces, seen from the other end.
@@ -1199,6 +1278,7 @@ async function startVideoFollow() {
   track.live = curFen;
   track.black = flipped;
   watchBoard(videoBoard, follow.gridless);
+  if (turnGuess) watchClocks(videoBoard);
   setStatus('Following the video. Moves appear by themselves; ← and → step through them.');
 }
 
@@ -1390,13 +1470,14 @@ function followResult(out, d = null) {
     track.doubt = null;
     settle(same);
     // joined half-way with a guess at whose move it was, and now the picture shows the last move
-    const seen = !track.recent.length && !track.liveLast && atLive() ? readTurn(res, same.grid) : null;
+    const seen = !track.recent.length && !track.liveLast && atLive() ? readTurn(res, same.grid, same.black) : null;
     if (seen && seen.known) {
-      if (seen.turn !== game.turn()) otherTurn();
-      lastMove = track.liveLast = seen.last;
+      if (seen.turn !== game.turn()) turnTo(seen.turn);
+      if (seen.last) lastMove = track.liveLast = seen.last;
       turnGuess = false;
       renderTurn();
       renderBoard();
+      pushBar();
     }
     return;
   }
@@ -1444,7 +1525,7 @@ function followResult(out, d = null) {
   }
   // not a few moves away: the video jumped, or a misread. Only take it if it is a real position and fairly sure.
   const v = view(res.orientationUnsure ? cur : read);
-  const { turn, known, last } = readTurn(res, v.grid);
+  const { turn, known, last } = readTurn(res, v.grid, v.black);
   if (checkPosition(v.grid, turn) || v.weak.size > 3) { followMiss(); return; }
   // A few squares different and yet no line of moves leads there, or squares the reader is not sure about: most often
   // a piece caught in the air or a hand over the board. Look twice before believing it. (A new game, or a picture that
@@ -1459,6 +1540,7 @@ function followResult(out, d = null) {
   track.black = v.black;
   jumpLive(fenFrom({ grid: v.grid, turn, castle: homeCastling(v.grid) }), v.weak, fresh || v.placement === START_PLACEMENT, last, known);
   settle(v);
+  if (turnGuess && atLive()) watchClocks(follow.board, false);
 }
 
 // The board is there but empty: nothing to read until pieces appear (the host still watches the area).
@@ -1898,7 +1980,7 @@ $('turnBtn').onclick = otherTurn;
 $('multipv').onchange = () => {
   if (+$('multipv').value > limits.maxLines) { $('multipv').value = String(limits.maxLines); openUpsell('depth'); }
   saveLines(+$('multipv').value);
-  if (curFen) setPosition(curFen, undefined, { keep: true, lastMove, guess: turnGuess });
+  if (curFen) setPosition(curFen, undefined, { keep: true, lastMove, guess: turnGuess, leaned: true });
 };
 $('depthMax').onchange = () => {
   let d = Math.round(+$('depthMax').value || 20);
@@ -1906,7 +1988,7 @@ $('depthMax').onchange = () => {
   d = Math.max(8, d);
   $('depthMax').value = String(d);
   saveDepth(d);
-  if (curFen) setPosition(curFen, undefined, { keep: true, lastMove, guess: turnGuess });
+  if (curFen) setPosition(curFen, undefined, { keep: true, lastMove, guess: turnGuess, leaned: true });
 };
 
 $('openLichess').onclick = () => curFen && openExternal(lichessUrl(curFen, flipped));

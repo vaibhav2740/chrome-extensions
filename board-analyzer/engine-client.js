@@ -20,6 +20,7 @@ export function createEngineClient({ getSettings, onLines, onError, hashMb = 64 
   let sign = 1;       // +1 when White is to move in the searched position
   let lines = [];
   let watchdog = null;
+  let probing = null; // a quick question about a few positions (probe): { fens, depth, scores, last, then }
   const known = new Map(); // fen -> { lines, multipv, depth }, oldest first
 
   function start() {
@@ -38,6 +39,7 @@ export function createEngineClient({ getSettings, onLines, onError, hashMb = 64 
     const w = worker;
     worker = null;
     ready = false;
+    if (probing) { const p = probing; probing = null; try { if (w && w.terminate) w.terminate(); } catch (e) { /* gone */ } p.then(null); return; }
     try { if (w && w.terminate) w.terminate(); } catch (e) { /* gone already */ }
     const req = pending || current;
     pending = null;
@@ -59,7 +61,11 @@ export function createEngineClient({ getSettings, onLines, onError, hashMb = 64 
     } else if (line === 'readyok') {
       clearTimeout(watchdog);
       ready = everReady = true;
-      if (pending) { const p = pending; pending = null; run(p); }
+      if (pending) { const p = pending; pending = null; run(p); } else if (probing) askNext();
+    } else if (ready && probing) {
+      const m = /^info .* score (cp|mate) (-?\d+)\b(?! (?:lower|upper)bound)/.exec(line);
+      if (m) probing.last = m[1] === 'mate' ? 30000 : Math.abs(+m[2]);
+      if (line.startsWith('bestmove')) { probing.scores.push(probing.last); probing.last = null; askNext(); }
     } else if (ready && line.startsWith('info') && line.includes(' pv ')) {
       parseInfo(line);
     } else if (ready && active && line.startsWith('bestmove')) {
@@ -88,6 +94,14 @@ export function createEngineClient({ getSettings, onLines, onError, hashMb = 64 
     onLines(lines, false);
   }
 
+  function askNext() {
+    const p = probing, fen = p.fens[p.scores.length];
+    if (!fen) { probing = null; p.then(p.scores); return; }
+    worker.postMessage('setoption name MultiPV value 1');
+    worker.postMessage('position fen ' + fen);
+    worker.postMessage('go depth ' + p.depth);
+  }
+
   function run(req) {
     if (req.id !== searchId) return;
     worker.postMessage('setoption name MultiPV value ' + req.multipv);
@@ -114,8 +128,21 @@ export function createEngineClient({ getSettings, onLines, onError, hashMb = 64 
   return {
     get lines() { return lines; },
 
+    // How far from level each of these positions is, after a very quick look (a few milliseconds each):
+    // then([centipawns...]), or then(null) if the engine cannot say. The next analyse() or stop() cancels it.
+    probe(fens, depth, then) {
+      remember();
+      searchId++;
+      pending = current = null;
+      active = false;
+      lines = [];
+      probing = { fens, depth, scores: [], last: null, then };
+      if (!worker) start(); else if (ready) flush();
+    },
+
     analyse(fen) {
       remember();
+      probing = null;
       const { multipv, depth } = getSettings();
       const req = { fen, multipv, depth, id: ++searchId, again: false, done: false };
       current = req;
@@ -139,6 +166,7 @@ export function createEngineClient({ getSettings, onLines, onError, hashMb = 64 
     // Stop thinking and forget the lines (the position is being edited, or it is already over).
     stop() {
       remember();
+      probing = null;
       searchId++;
       pending = null;
       current = null;

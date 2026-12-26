@@ -85,6 +85,34 @@ await new Promise((r) => realTimeout(r, 60));
 globalThis.setTimeout = realTimeout;
 check("an engine that goes quiet is replaced too", made.length === 5 && made[4].sent.some((m) => /0 7$/.test(m)), String(made.length));
 
+console.log("3b. a quick question about two positions (whose move is it?)");
+{
+  let got = "none";
+  const n = made.length, eng = createEngineClient({ getSettings: () => settings, onLines: () => { drawn++; }, onError: (m) => errors.push(m) });
+  const K = "4k3/8/8/8/8/8/4P3/4K3 w - - 0 1", L = K.replace(" w ", " b ");
+  errors = [];
+  eng.probe([K, L], 9, (s) => { got = s; }); await tick();
+  const e = made[n];
+  check("both are asked, shallow, one after the other", e.sent.at(-1) === "go depth 9" && e.sent.includes("position fen " + K) && !e.sent.includes("position fen " + L));
+  const before = drawn;
+  e.say("info depth 9 multipv 1 score cp -310 pv e2e4"); e.say("info depth 9 multipv 1 score cp 999 lowerbound pv e2e4"); e.say("bestmove e2e4");
+  e.say("info depth 9 multipv 1 score mate -3 pv e8e7"); e.say("bestmove e8e7");
+  check("how far from level each one is", JSON.stringify(got) === "[310,30000]" && e.sent.includes("position fen " + L), JSON.stringify(got));
+  check("nothing of it is drawn", drawn === before && eng.lines.length === 0);
+  eng.analyse(K); await tick();
+  check("the normal search follows", e.sent.at(-1) === "go depth 12" && made.length === n + 1);
+  got = "none";
+  eng.probe([K, L], 9, (s) => { got = s; }); await tick();
+  eng.analyse(A); await tick();
+  e.say("info depth 9 multipv 1 score cp 40 pv e2e4"); e.say("bestmove e2e4");
+  check("a new position cancels the question", got === "none" && eng.lines[0].cp === 40, JSON.stringify(got));
+  eng.probe([K, L], 9, (s) => { got = s; }); await tick();
+  e.crash(); await tick();
+  check("an engine that stops at it: no answer, no error on screen", got === null && errors.length === 0, `${got} ${errors}`);
+  eng.analyse(K); await tick();
+  check("and the next search starts a new one", made.length === n + 2 && made.at(-1).gos() === 1);
+}
+
 console.log("4. positions the engine cannot take are caught before it sees them");
 // each of these makes Stockfish 19 exit, although chess.js accepts all but the last (measured with the shipped engine)
 const bad = [

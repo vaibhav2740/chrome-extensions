@@ -12,6 +12,7 @@
 // An "image" here is { width, height, data } with data an RGBA byte array (alpha is ignored).
 
 import { findBoards } from './grid.js';
+import { clockGlow } from './clock.js';
 import { lastMoveIn } from './lastmove.js';
 
 export const BOARD_SIZE = 256;
@@ -442,6 +443,8 @@ export async function readBoard(img, { runLocator, runBoard, box = null, passes 
   const pieces = idx.filter((c) => c !== 0).length;
   // The coloured squares of the last move say whose turn it is. Only on a board lined up exactly.
   const moved = exact && !start ? lastMoveIn(img, [corners[0][0], corners[0][1], corners[2][0], corners[2][1]], whiteGrid, bottom === 'black') : null;
+  // ...and where the players' clocks are in the picture, so does the one that is lit
+  const clock = exact && !start ? clockGlow(img, [corners[0][0], corners[0][1], corners[2][0], corners[2][1]]) : null;
   return {
     grid: grid8, // as drawn in the picture
     bottom, // which side is at the bottom of the picture
@@ -458,6 +461,7 @@ export async function readBoard(img, { runLocator, runBoard, box = null, passes 
     boards, // every drawn board in the picture, [x0, y0, x1, y1] each, clearest first
     start: !!start,
     moved, // { from: [row, col], to: [row, col], white } of the last move (White's view), when the picture shows it
+    clock, // 'top' | 'bottom': whose clock runs, when the picture shows it
     ms: { locate: tLoc - t0, read: Date.now() - tLoc },
   };
 }

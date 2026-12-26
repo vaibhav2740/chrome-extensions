@@ -208,6 +208,7 @@
   }
 
   const TAINTED = 'This video does not let other programs read its picture.';
+  let lastWhole = null; // the whole picture last read, for a few seconds: the clocks are looked at in that same picture
   function grabVideo(v, region, maxEdge) {
     const { sx, sy, sw, sh } = videoRect(v, region);
     const scale = Math.min(1, maxEdge / Math.max(sw, sh));
@@ -217,11 +218,41 @@
     return new Promise((resolve) => {
       try {
         c.getContext('2d').drawImage(v, sx, sy, sw, sh, 0, 0, c.width, c.height);
+        if (!region) {
+          const whole = lastWhole = { c, at: Date.now(), t: v.currentTime * 1000 };
+          setTimeout(() => { if (lastWhole === whole) lastWhole = null; }, 8000);
+        }
         c.toBlob((b) => resolve(b ? { ok: true, blob: b, size: [c.width, c.height] } : { ok: false, error: 'Could not read the video picture.' }), 'image/jpeg', 0.92);
       } catch (e) {
         resolve({ ok: false, tainted: true, error: TAINTED });
       }
     });
+  }
+
+  // The board and what stands around it (the players' clocks), small and grey. first: from the picture that was read,
+  // so a move played since then shows. A paused video has nothing new to show.
+  function aroundBoard(v, board, first) {
+    const from = first && lastWhole ? lastWhole : null;
+    if (!from && v.paused) return { ok: true, paused: true };
+    const W = from ? from.c.width : v.videoWidth, H = from ? from.c.height : v.videoHeight;
+    const bw = (board[2] - board[0]) * W, bh = (board[3] - board[1]) * H;
+    const x0 = Math.max(0, board[0] * W - 0.35 * bw), x1 = Math.min(W, board[2] * W + 0.5 * bw);
+    const y0 = Math.max(0, board[1] * H - 0.16 * bh), y1 = Math.min(H, board[3] * H + 0.16 * bh);
+    const k = Math.min(1, 900 / (x1 - x0));
+    const c = document.createElement('canvas');
+    c.width = Math.max(1, Math.round((x1 - x0) * k));
+    c.height = Math.max(1, Math.round((y1 - y0) * k));
+    try {
+      const g = c.getContext('2d', { willReadFrequently: true });
+      g.imageSmoothingQuality = 'high';
+      g.drawImage(from ? from.c : v, x0, y0, x1 - x0, y1 - y0, 0, 0, c.width, c.height);
+      const d = g.getImageData(0, 0, c.width, c.height).data, px = new Uint8Array(c.width * c.height);
+      for (let i = 0, o = 0; i < px.length; i++, o += 4) px[i] = (d[o] * 77 + d[o + 1] * 150 + d[o + 2] * 29) >> 8;
+      return {
+        ok: true, paused: !!v.paused, px, w: c.width, h: c.height, t: from ? from.t : v.currentTime * 1000,
+        box: [(board[0] * W - x0) * k, (board[1] * H - y0) * k, (board[2] * W - x0) * k, (board[3] * H - y0) * k],
+      };
+    } catch (e) { return { ok: false }; }
   }
 
   // ---------- Follow a video ----------
@@ -712,6 +743,10 @@
       // maxEdge: a smaller picture is enough to see whether a board is on screen at all
       const g = await grabVideo(v, null, Math.max(480, Math.min(1920, +d.maxEdge || 1920)));
       toPanel({ type: 'videoFrame', id: d.id, ...g });
+    } else if (d.type === 'clockLook') {
+      const v = !fairPlay().locked && !document.hidden && findVideo();
+      const ok = v && Array.isArray(d.board) && d.board.length === 4 && d.board.every((x) => Number.isFinite(+x)) && d.board[2] > d.board[0] && d.board[3] > d.board[1];
+      toPanel({ type: 'clockLook', id: d.id, ...(ok ? aroundBoard(v, d.board.map(Number), !!d.first) : { ok: false }) });
     } else if (d.type === 'followStart') {
       if (!fairPlay().locked && Array.isArray(d.board) && d.board.length === 4 && d.board.every((x) => Number.isFinite(+x))) {
         startFollow(d.board.map(Number));
