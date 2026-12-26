@@ -3,6 +3,9 @@ Watching chess on YouTube and wondering what the engine thinks? Pawnshot keeps a
 FOLLOW A VIDEO, MOVE BY MOVE
 Turn on Follow and the panel board plays each move as it happens in the video, with the best move, the evaluation bar and the top engine lines ready whenever you glance at it. The whole move list is kept: click any move or step back with the arrow keys, then catch up with one click. Pawnshot finds the board by its own grid, so a webcam or a real board filmed next to the diagram does not confuse it, and on a broadcast that cuts away to the players it waits and picks the game up again when the board is back. Fast enough for blitz: a move shows up a fraction of a second after the piece lands, and moves too quick to see are worked out from the position. Free: 10 minutes a day. Premium: as long as you like.
 
+JUST THE EVAL BAR
+Shrink Pawnshot to a slim evaluation bar that stands beside the board in any video or livestream. It follows by itself, moves with the player into theatre mode or full screen, and can be dragged and resized. Point at it for the best move.
+
 SNAPSHOT ANY BOARD, UNLIMITED
 Press Snapshot and Pawnshot reads the position from wherever it is:
 • videos: straight from the video picture, no screenshot needed
@@ -13,7 +16,7 @@ PRIVATE: IT ALL RUNS ON YOUR COMPUTER
 The board reader is an on-device neural network and Stockfish 19 runs inside your browser. No picture or position is uploaded. No account, no sign-up, no ads, no tracking.
 
 PLAY THROUGH IDEAS
-Drag pieces on the panel board, step back and forth, fix any square in the edit mode, then open the position on the Lichess or Chess.com analysis board in one click. Minimize Pawnshot to a small pill that shows just the best move.
+Drag pieces on the panel board, step back and forth, fix any square in the edit mode, then open the position on the Lichess or Chess.com analysis board in one click.
 
 FAIR PLAY BUILT IN
 Pawnshot is for learning, not cheating. It switches itself off while a game against another person or a rated puzzle is in progress on chess.com, chesskid.com or lichess, and turns back on when the game is over. Games against the computer, game review and analysis boards are always open. It never reads a live camera or a screen share.

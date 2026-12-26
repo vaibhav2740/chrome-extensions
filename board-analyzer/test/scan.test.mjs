@@ -500,6 +500,7 @@ let bgAnswer = { ok: true, dataUrl: "data:image/png;base64,AAAA" };
 let visibleDuringCapture = null;
 hw.chrome = { runtime: { getURL: (p) => `chrome-extension://abc/${p}`, lastError: undefined,
   sendMessage: (m, cb) => { sentToBg.push(m); if (m.type === "capture") visibleDuringCapture = host.style.visibility; setTimeout(() => cb && cb(m.type === "capture" ? bgAnswer : null), 0); } } };
+hw.eval(fs.readFileSync(`${COPY}/evalbar.js`, "utf8"));
 hw.eval(fs.readFileSync(`${COPY}/content.js`, "utf8"));
 const host = [...hw.document.documentElement.children].find((e) => e.tagName === "DIV");
 const frame = host.shadowRoot.querySelector("iframe");

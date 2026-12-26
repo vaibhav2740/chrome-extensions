@@ -1,9 +1,9 @@
 import { PROVIDER_ORIGINS, loadLicense, needsCheck, revalidate, saveLicense } from './license.js';
 
-// Toggle the panel: inject the fair-play check and content.js (idempotent, it toggles itself if already present).
+// Toggle the panel: inject the fair-play check, the eval bar and content.js (idempotent, it toggles itself if already present).
 chrome.action.onClicked.addListener(async (tab) => {
   try {
-    await chrome.scripting.executeScript({ target: { tabId: tab.id }, files: ['fairplay.js', 'content.js'] });
+    await chrome.scripting.executeScript({ target: { tabId: tab.id }, files: ['fairplay.js', 'evalbar.js', 'content.js'] });
   } catch (e) {
     console.warn('Cannot inject on this page (chrome:// pages, the Web Store and the PDF viewer are blocked):', e.message);
   }

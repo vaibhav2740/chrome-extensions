@@ -172,7 +172,9 @@ await sleep(20);
 check("a live game locks the panel: lock card with the reason", w.document.body.classList.contains("locked") && !$("lock").hidden && /game is being played/.test($("lockText").textContent) && $("lockTitle").textContent === "Game in progress");
 check("the engine stops and no best move, arrow or line is left on screen", FakeWorker.engine.sent.filter((m) => m === "stop").length > stopsBefore && $("bestMove").textContent === "—" && $("arrows").innerHTML === "" && $("lines").innerHTML === "");
 check("every way to read or analyse is disabled", ["snap", "editBtn", "pictureBtn", "auto", "fen", "go", "undo", "redo"].every((id) => $(id).disabled));
-check("the minimized pill says it is off, not a move", last("summary").text === "Off during the game");
+reply({ type: "view", bar: true });
+check("the eval bar says it is off and shows no number", last("eval").state === "locked" && last("eval").pct === null && /Off during the game/.test(last("eval").text));
+reply({ type: "view", bar: false });
 const asksBefore = count("snapshot") + count("capture") + count("videoFrame");
 $("snap").onclick({});
 await sleep(20);
@@ -580,6 +582,7 @@ function hostPage(url, body = "<p>page</p>") {
   const hw = d.window;
   hw.chrome = { runtime: { getURL: (p) => `chrome-extension://abc/${p}`, lastError: undefined, sendMessage: (m, cb) => setTimeout(() => cb && cb(m.type === "capture" ? { ok: true, dataUrl: "data:image/png;base64,AAAA" } : m.type === "mainFen" && ccGame ? { fen: "8/8/8/8/8/8/8/4K2k w - - 0 1", src: "chess.com game", game: ccGame } : null), 0) } };
   hw.eval(fpCode);
+  hw.eval(fs.readFileSync(`${SRC}/evalbar.js`, "utf8"));
   hw.eval(contentCode);
   const host = hw.document.querySelector("[data-pawnshot-host]");
   const frame = host.shadowRoot.querySelector("iframe");
@@ -717,11 +720,6 @@ check("and a frame request on it fails cleanly (the panel then uses a screenshot
   await sleep(20);
   check("a video that is buffering still counts as the page's video (Follow is not dropped), though no frame can be had", S3.out.some((m) => m.type === "page" && m.video) && S3.out.some((m) => m.type === "videoFrame" && !m.ok));
 }
-H.send({ type: "summary", text: "Nf3  +0.41" });
-H.host.shadowRoot.querySelectorAll("button")[1].click(); // minimize
-check("minimized, the pill shows the best move", H.host.shadowRoot.querySelector("span").textContent === "Nf3  +0.41");
-H.host.shadowRoot.querySelectorAll("button")[1].click();
-check("restored, the title is back", H.host.shadowRoot.querySelector("span").textContent === "Pawnshot");
 
 // A panel left behind by an earlier copy of the extension (reloaded while the page stayed open) is removed.
 const D = new JSDOM('<!doctype html><body></body>', { url: "https://example.com/", runScripts: "outside-only", pretendToBeVisual: true });
@@ -729,8 +727,9 @@ const old = D.window.document.createElement("div");
 old.setAttribute("data-pawnshot-host", "");
 D.window.document.documentElement.appendChild(old);
 D.window.chrome = { runtime: { getURL: (p) => `chrome-extension://new/${p}`, sendMessage: () => {} } };
+D.window.eval(fs.readFileSync(`${SRC}/evalbar.js`, "utf8"));
 D.window.eval(contentCode);
-check("a dead panel from before an extension update is replaced, not doubled", D.window.document.querySelectorAll("[data-pawnshot-host]").length === 1 && !D.window.document.documentElement.contains(old));
+check("a dead panel from before an extension update is replaced, not doubled", D.window.document.querySelectorAll("[data-pawnshot-host]:not([data-pawnshot-bar])").length === 1 && !D.window.document.documentElement.contains(old));
 
 // ---------------- 5. files and manifest ----------------
 console.log("5. package");
@@ -738,7 +737,7 @@ const man = JSON.parse(fs.readFileSync(`${SRC}/manifest.json`, "utf8"));
 check("store name carries the search words people use", /Pawnshot/.test(man.name) && /Chess/.test(man.name) && /Video/.test(man.name) && /Scanner/.test(man.name) && man.name.length <= 75);
 check("the summary says what it does: follow a video, Stockfish, fair play", /Follow a chess video/.test(man.description) && /Stockfish/.test(man.description) && /Fair-play/.test(man.description));
 check("description fits the 132-character limit", man.description.length <= 132, String(man.description.length));
-check("the fair-play check is injected before the panel", /files: \['fairplay\.js', 'content\.js'\]/.test(fs.readFileSync(`${SRC}/background.js`, "utf8")));
+check("the fair-play check is injected before the panel", /files: \['fairplay\.js', 'evalbar\.js', 'content\.js'\]/.test(fs.readFileSync(`${SRC}/background.js`, "utf8")));
 check("options page and module background are declared", man.options_ui.page === "options.html" && man.background.type === "module");
 for (const f of ["fairplay.js", "video-track.js", "license.js", "plan.js", "premium-config.js", "options.html", "options.js", "options.css", "PRIVACY.md"]) check(`${f} exists`, fs.existsSync(`${SRC}/${f}`));
 const pc = await import(`file://${SRC}/premium-config.js`);

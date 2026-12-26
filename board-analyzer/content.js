@@ -268,7 +268,7 @@
 
   function startFollow(board) {
     stopFollow();
-    follow.board = board;
+    follow.board = followedBoard = board;
     follow.region = expand(board, 0.06);
     const [rx0, ry0, rx1, ry1] = follow.region;
     // where the board sits inside the region, as fractions of the region (the panel turns it into pixels)
@@ -344,6 +344,23 @@
   const onSeek = () => { if (follow.board) { follow.want = true; follow.wantAt = Date.now(); schedule(60); } };
   document.addEventListener('seeked', onSeek, true);
 
+  // ---------- where the followed board is on the screen ----------
+  let followedBoard = null; // the board Follow watched last, as fractions of the video picture (kept while it is off screen)
+  function onScreen(v, board) {
+    const p = pictureRect(v);
+    return { x: p.x + board[0] * p.w, y: p.y + board[1] * p.h, w: (board[2] - board[0]) * p.w, h: (board[3] - board[1]) * p.h };
+  }
+  function boardRect() {
+    let r = null;
+    const own = [...document.querySelectorAll('wc-chess-board, chess-board, cg-board')].filter((b) => areaOf(b) > 0).sort((a, b) => areaOf(b) - areaOf(a))[0];
+    if (own) { const b = own.getBoundingClientRect(); r = { x: b.left, y: b.top, w: b.width, h: b.height }; }
+    else {
+      const v = followedBoard && findVideo(true);
+      if (v) r = onScreen(v, followedBoard);
+    }
+    return r && r.w > 60 && r.h > 60 ? r : null;
+  }
+
   // ---------- showing which board is followed ----------
   // A green outline over the video around the board Follow has picked, for a moment. It is drawn on the page, not in
   // the video, so it is never in a picture the reader sees.
@@ -366,8 +383,7 @@
   function markBoard(board) {
     const v = findVideo();
     if (!v || host.style.display === 'none') return;
-    const p = pictureRect(v);
-    const x = p.x + board[0] * p.w, y = p.y + board[1] * p.h, w = (board[2] - board[0]) * p.w, h = (board[3] - board[1]) * p.h;
+    const { x, y, w, h } = onScreen(v, board);
     if (!(w > 24 && h > 24) || x > innerWidth || y > innerHeight || x + w < 0 || y + h < 0) return;
     hideMark();
     if (!markEl) { markEl = document.createElement('div'); markEl.setAttribute('data-pawnshot-mark', ''); }
@@ -394,7 +410,7 @@
     'border:1px solid rgba(255,255,255,.16);';
 
   const bar = document.createElement('div');
-  bar.title = 'Drag to move · double-click to minimize';
+  bar.title = 'Drag to move · double-click for only the eval bar';
   bar.style.cssText = 'display:flex;align-items:center;gap:10px;height:46px;padding:0 10px 0 18px;box-sizing:border-box;' +
     'cursor:grab;user-select:none;-webkit-user-select:none;touch-action:none;' +
     'background:linear-gradient(180deg,rgba(255,255,255,.07),rgba(255,255,255,0));';
@@ -407,8 +423,8 @@
   title.textContent = 'Pawnshot';
   title.style.cssText = 'font-size:13px;font-weight:650;letter-spacing:-.01em;color:rgba(255,255,255,.94);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0;font-variant-numeric:tabular-nums;';
 
-  const ICON_MIN = '<svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true" style="display:block;fill:currentColor"><rect x="3" y="7.2" width="10" height="1.6" rx=".8"/></svg>';
-  const ICON_RESTORE = '<svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true" style="display:block;fill:currentColor"><path d="M7.2 3h1.6v4.2H13v1.6H8.8V13H7.2V8.8H3V7.2h4.2z"/></svg>';
+  // a slim upright bar, half filled: what the panel turns into
+  const ICON_MIN = '<svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true" style="display:block"><rect x="5.3" y="1.8" width="5.4" height="12.4" rx="2.7" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M6.6 8h2.8v3.6a1.4 1.4 0 0 1-2.8 0z" fill="currentColor"/></svg>';
   const ICON_CLOSE = '<svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true" style="display:block;fill:currentColor"><path d="M4.2 3 8 6.8 11.8 3 13 4.2 9.2 8l3.8 3.8-1.2 1.2L8 9.2 4.2 13 3 11.8 6.8 8 3 4.2z"/></svg>';
   const SVG_STROKE = 'viewBox="0 0 16 16" width="14" height="14" aria-hidden="true" style="display:block;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round"';
   // corner brackets pointing inward = switch to compact; outward = back to the full panel
@@ -428,7 +444,7 @@
     return b;
   }
   const compactBtn = headerButton(ICON_COMPACT, 'Compact view', 'rgba(255,255,255,.14)', '#fff');
-  const minBtn = headerButton(ICON_MIN, 'Minimize', 'rgba(255,255,255,.14)', '#fff');
+  const minBtn = headerButton(ICON_MIN, 'Only the eval bar', 'rgba(255,255,255,.14)', '#fff');
   const closeBtn = headerButton(ICON_CLOSE, 'Hide (click the extension icon to show again)', 'rgba(255,69,58,.22)', '#ff6961');
   const actions = document.createElement('div');
   actions.style.cssText = 'margin-left:auto;display:flex;align-items:center;gap:2px;flex:none;';
@@ -464,16 +480,15 @@
     return true;
   }
   let glassOn = autoGlass();
-  let minimized = false;
+  let view = 'panel';         // 'panel', or 'bar': only the eval bar is on screen
   let dragging = false;
   let compactOn = false;
-  let summary = '';           // best move and eval, shown in the slim pill while minimized
   let baseWidth = 374;        // panel width + border, reported by the panel (differs in compact view)
   let lastPanelHeight = 600;
   // Keep the whole panel on screen: cap the frame to the viewport and slide the panel up if its bottom would be cut off.
   const HEADER_H = 46, BORDER = 2, MARGIN = 12;
   function frameMax() { return Math.max(200, innerHeight - HEADER_H - BORDER - 2 * MARGIN); }
-  function hostHeight() { return minimized ? HEADER_H + BORDER : HEADER_H + BORDER + (parseFloat(frame.style.height) || 0); }
+  function hostHeight() { return HEADER_H + BORDER + (parseFloat(frame.style.height) || 0); }
   function fitIntoView() {
     frame.style.height = Math.max(200, Math.min(lastPanelHeight, frameMax())) + 'px';
     const maxTop = Math.max(MARGIN, innerHeight - hostHeight() - MARGIN);
@@ -484,7 +499,7 @@
       host.style.left = Math.max(0, Math.min(parseFloat(host.style.left) || 0, maxLeft)) + 'px';
     }
   }
-  window.addEventListener('resize', fitIntoView);
+  window.addEventListener('resize', () => { fitIntoView(); evalBar.layoutSoon(); });
 
   function applyShell() {
     const blur = glassOn && !dragging ? 'blur(20px) saturate(160%)' : 'none';
@@ -494,28 +509,35 @@
     host.style.boxShadow = glassOn
       ? '0 26px 64px rgba(0,0,0,.45),0 4px 14px rgba(0,0,0,.28),inset 0 1px 0 rgba(255,255,255,.24)'
       : '0 10px 28px rgba(0,0,0,.5),inset 0 1px 0 rgba(255,255,255,.10)';
-    host.style.borderRadius = minimized ? '999px' : '32px';
-    host.style.width = (minimized ? 248 : baseWidth) + 'px';
-    frame.style.display = minimized ? 'none' : 'block';
-    bar.style.borderBottom = minimized ? '0' : '1px solid rgba(255,255,255,.07)';
-    title.textContent = minimized && summary ? summary : 'Pawnshot';
-    compactBtn.style.display = minimized ? 'none' : 'inline-flex';
+    host.style.borderRadius = '32px';
+    // Behind the bar the panel keeps running, one see-through pixel large. It must stay on the page and on screen:
+    // Chrome slows down timers in a frame nobody can see, and the bar would lag behind the video.
+    const small = view === 'bar';
+    host.style.width = small ? '1px' : baseWidth + 'px';
+    host.style.height = small ? '1px' : 'auto';
+    host.style.borderWidth = small ? '0' : '1px';
+    host.style.opacity = small ? '0' : '1';
+    host.style.pointerEvents = small ? 'none' : 'auto';
+    host.toggleAttribute('inert', small);
+    bar.style.display = small ? 'none' : 'flex';
+    if (small) {
+      host.style.backdropFilter = host.style.webkitBackdropFilter = 'none';
+      host.style.boxShadow = 'none';
+      host.style.background = 'none';
+    }
+    evalBar.setGlass(glassOn);
     compactBtn.innerHTML = compactOn ? ICON_FULL : ICON_COMPACT;
     const clabel = compactOn ? 'Full view' : 'Compact view';
     compactBtn.title = clabel;
     compactBtn.setAttribute('aria-label', clabel);
-    minBtn.innerHTML = minimized ? ICON_RESTORE : ICON_MIN;
-    const label = minimized ? 'Restore' : 'Minimize';
-    minBtn.title = label;
-    minBtn.setAttribute('aria-label', label);
     host.dataset.glass = glassOn ? 'on' : 'off';
-    host.dataset.minimized = minimized ? 'true' : 'false';
+    host.dataset.view = view;
     host.dataset.compact = compactOn ? 'true' : 'false';
     fitIntoView();
   }
 
   // The panel pauses its engine and stops following while it is hidden, so it costs nothing in the background.
-  // Minimized is not hidden: the slim pill keeps showing the best move (handy while a video plays).
+  // Shrunk to the eval bar is not hidden: the panel goes on following and thinking for it.
   let lastShown = null;
   function reportShown() {
     const shown = host.style.display !== 'none';
@@ -523,18 +545,53 @@
     lastShown = shown;
     toPanel({ type: 'shown', visible: shown });
   }
-  function setMinimized(v) { minimized = v; applyShell(); }
   function setHidden(v) {
     host.style.display = v ? 'none' : 'block';
+    evalBar.show(!v && view === 'bar');
     if (v) stopFollow();
     reportShown();
   }
-  applyShell();
 
-  minBtn.addEventListener('click', () => setMinimized(!minimized));
+  // ---- the eval bar (evalbar.js) ----
+  const store = typeof chrome !== 'undefined' && chrome.storage && chrome.storage.local;
+  const save = (o) => { try { if (store) store.set(o); } catch (e) { /* the extension was reloaded */ } };
+  const evalBar = globalThis.__pawnshotBar({
+    boardRect,
+    send: (command) => toPanel({ type: 'bar', command }),
+    onOpen: () => setView('panel'),
+    onClose: () => setHidden(true),
+    save: (barPlace) => save({ barPlace }),
+  });
+  (host.parentNode || document.documentElement).appendChild(evalBar.el);
+  const tellView = () => toPanel({ type: 'view', bar: view === 'bar' });
+  function setView(v, remember = true) {
+    view = v;
+    applyShell();
+    evalBar.show(v === 'bar' && host.style.display !== 'none');
+    tellView();
+    if (remember) save({ view });
+  }
+  // The board can move without any event: another layout in the player, a page that is still loading.
+  setInterval(() => { if (evalBar.visible && !document.hidden) evalBar.layout(); }, 400);
+  window.addEventListener('scroll', () => evalBar.layoutSoon(), { capture: true, passive: true });
+  applyShell();
+  // Opened the way it was left: whoever watched with only the bar gets the bar, where there is something to follow.
+  if (store) {
+    host.style.visibility = 'hidden';
+    const start = (v) => {
+      if (host.style.visibility !== 'hidden') return;
+      host.style.visibility = '';
+      evalBar.setPlace(v && v.barPlace);
+      if (v && v.view === 'bar' && view === 'panel' && (hasBoard() || findVideo(true))) setView('bar', false);
+    };
+    try { store.get(['view', 'barPlace'], start); } catch (e) { start(null); }
+    setTimeout(() => start(null), 400);
+  }
+
+  minBtn.addEventListener('click', () => setView('bar'));
   compactBtn.addEventListener('click', () => toPanel({ type: 'toggleCompact' }));
   closeBtn.addEventListener('click', () => setHidden(true));
-  bar.addEventListener('dblclick', (e) => { if (!e.target.closest('button')) setMinimized(!minimized); });
+  bar.addEventListener('dblclick', (e) => { if (!e.target.closest('button')) setView('bar'); });
 
   // drag (pointer capture keeps events flowing even over the iframe)
   let drag = null;
@@ -568,8 +625,11 @@
   document.addEventListener('fullscreenchange', () => {
     const fs = document.fullscreenElement;
     const target = fs && fs.tagName !== 'VIDEO' && fs !== document.documentElement ? fs : document.documentElement;
-    if (host.parentNode === target || typeof target.moveBefore !== 'function') return;
-    try { target.moveBefore(host, null); fitIntoView(); } catch (e) { /* stays where it is */ }
+    if (host.parentNode !== target && typeof target.moveBefore === 'function') {
+      try { target.moveBefore(host, null); fitIntoView(); } catch (e) { /* stays where it is */ }
+    }
+    // the bar has no frame to keep alive, so it can always come along
+    if (evalBar.el.parentNode !== target) { target.appendChild(evalBar.el); evalBar.layoutSoon(); }
   });
 
   // Picture of the visible page for the scanner. The panel hides itself first so it is not in the picture; the
@@ -577,6 +637,7 @@
   async function captureVisibleTab() {
     const was = host.style.visibility;
     host.style.visibility = 'hidden';
+    evalBar.el.style.visibility = 'hidden';
     hideMark();
     try {
       // let the page repaint without the panel before the screenshot is taken
@@ -592,6 +653,7 @@
       return res;
     } finally {
       host.style.visibility = was;
+      evalBar.el.style.visibility = '';
     }
   }
 
@@ -617,6 +679,7 @@
     if (e.origin !== panelOrigin || e.source !== frame.contentWindow) return;
     const d = e.data || {};
     if (d.type === 'hello') {
+      tellView();
       reportPage(true);
       lastShown = null;
       reportShown();
@@ -642,6 +705,7 @@
       if (!fairPlay().locked && Array.isArray(d.board) && d.board.length === 4 && d.board.every((x) => Number.isFinite(+x))) {
         startFollow(d.board.map(Number));
         if (d.mark) { try { markBoard(follow.board); } catch (err) { /* only a hint */ } }
+        evalBar.layoutSoon();
       }
     } else if (d.type === 'followStop') {
       stopFollow();
@@ -655,9 +719,8 @@
     } else if (d.type === 'followBox') {
       // the panel lined its grid up with the board: cut the sharp pictures for the reader the same way
       if (follow.board && Array.isArray(d.box) && d.box.length === 4 && d.box.every((x) => Number.isFinite(+x))) follow.box = d.box.map(Number);
-    } else if (d.type === 'summary') {
-      summary = String(d.text || '').slice(0, 40);
-      if (minimized) applyShell();
+    } else if (d.type === 'eval') {
+      evalBar.update(d);
     } else if (d.type === 'close') {
       setHidden(true);
     } else if (d.type === 'glass') {

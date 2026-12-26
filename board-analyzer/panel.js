@@ -38,15 +38,17 @@ let followMs = FREE_LIMITS.followMinutes * 60000; // minutes of Follow on a vide
 // board we can read directly; video: there is a video to read frames from.
 let page = { site: null, locked: false, reason: '', board: false, video: false };
 let shown = true; // false while the panel is hidden: no engine, no polling
+let barMode = false; // only the eval bar is on screen (evalbar.js, drawn by the host): the panel works for it, unseen
 
 // ---------- engine ----------
 
 const engine = createEngineClient({
   getSettings: () => ({
-    multipv: Math.min(limits.maxLines, +$('multipv').value || 3),
+    // the eval bar needs only the best line, and one line gets as deep three to four times sooner than three
+    multipv: barMode ? 1 : Math.min(limits.maxLines, +$('multipv').value || 3),
     depth: Math.max(8, Math.min(limits.maxDepth, +$('depthMax').value || 20)),
   }),
-  onLines: scheduleAnalysisRender,
+  onLines: (lines, done) => { if (barMode) barLines(done); else scheduleAnalysisRender(); },
   onError: (message) => setStatus(message, true),
   hashMb: weakDevice() ? 16 : 64,
 });
@@ -198,6 +200,7 @@ function tryMove(from, to, promotion) {
   history.push({ fen: curFen, lastMove });
   future = [];
   $('turn').value = 'auto';
+  ownWork = true;
   setPosition(g.fen(), 'played on panel: ' + m.san, { lastMove: { from, to } });
   if (stopFollowing()) setStatus('Follow paused while you play moves here. Press Snapshot to go back to the real position.');
   return true;
@@ -339,12 +342,103 @@ function arrow(uci, color, width, opacity) {
   </g>`;
 }
 
-// The slim pill the panel shrinks to (minimized) shows the best move, so a video can be watched with the panel small.
-let lastSummary = null;
-function postSummary(text) {
-  if (text === lastSummary) return;
-  lastSummary = text;
-  parent.postMessage({ type: 'summary', text }, '*');
+// ---------- only the eval bar ----------
+// The host draws it (evalbar.js); this decides what it shows. It must never show a number that is wrong for a moment:
+//   - a search is only shown from depth 8 on (a few milliseconds): what it says before that still jumps about
+//   - until then, and while the video shows no board, the last number stays
+//   - nothing is shown before a position has been read
+
+const BAR_DEPTH = 8;
+let barEval = null;    // the last evaluation shown: { fen, pct, score, full, best, depth, over }
+let barProblem = '';   // why there is nothing to follow
+let ownWork = false;   // the position here was set up by the person: do not replace it by following something unasked
+let barSent = '', barAt = 0;
+
+function shortScore(l) { // at most four characters: it stands in a bar 20 px wide; which end it is at says who is ahead
+  if (l.mate != null) return 'M' + Math.abs(l.mate);
+  const v = Math.abs(l.cp) / 100;
+  return v < 10 ? v.toFixed(1) : String(Math.round(v));
+}
+
+function barState() {
+  if (page.locked) return { state: 'locked', text: 'Off during the game' };
+  if (follow.mode === 'video') {
+    if (follow.state === 'start') return { state: 'busy', text: 'Finding the board…' };
+    if (follow.state === 'seek') return { state: 'wait', text: 'No board on screen. Watching for it.' };
+    if (follow.state === 'empty') return { state: 'wait', text: 'Waiting for the game to start' };
+    if (follow.warned) return { state: 'wait', text: 'The board is hard to read right now' };
+    return { state: 'live', text: 'Following the video' };
+  }
+  if (follow.mode === 'dom') return { state: 'live', text: 'Following this page' };
+  if (barProblem) return { state: 'err', text: barProblem };
+  return { state: 'off', text: ownWork ? 'Your position. Not following.' : 'Not following' };
+}
+
+function pushBar(done = false) {
+  if (!barMode) return;
+  const over = game && game.isGameOver();
+  const top = page.locked || impossible ? null : engine.lines[0];
+  if (page.locked || (follow.mode && !track.live) || (!follow.mode && curFen === START)) barEval = null;
+  else if (over) {
+    const mate = game.isCheckmate(), white = game.turn() === 'b';
+    barEval = { fen: curFen, pct: whiteShare(null), score: mate ? (white ? '1-0' : '0-1') : '½', full: mate ? 'Checkmate' : 'Draw', best: '', depth: 0, over: true };
+  } else if (top && top.pv.length && (top.depth >= BAR_DEPTH || done || top.mate != null)) {
+    let best = top.pv[0];
+    try { best = new Chess(curFen).move({ from: best.slice(0, 2), to: best.slice(2, 4), promotion: best[4] }).san; } catch (e) { /* as it is */ }
+    barEval = { fen: curFen, pct: whiteShare(top), score: shortScore(top), full: fmtScore(top), best, depth: top.depth, over: false };
+  }
+  const e = barEval || { pct: null };
+  const now = e.fen === curFen; // the best move belongs to one position only
+  const msg = {
+    type: 'eval', ...barState(), pct: e.pct, score: e.score || '', full: e.full || '', best: now ? e.best : '', depth: now ? e.depth : 0, over: !!e.over,
+    black: flipped, turn: barEval && !over ? game.turn() : null, following: !!follow.mode, boards: follow.others.length,
+  };
+  const key = JSON.stringify(msg);
+  if (key === barSent) return;
+  barSent = key;
+  barAt = Date.now();
+  parent.postMessage(msg, '*');
+}
+
+// Straight from the engine's message, without a timer: Chrome slows timers down in a frame it thinks nobody sees.
+function barLines(done) {
+  if (done || !barEval || barEval.fen !== curFen || Date.now() - barAt > 90) pushBar(done);
+}
+
+function setBarMode(on) {
+  if (on === barMode) { barSent = ''; pushBar(); return; }
+  barMode = on;
+  barSent = '';
+  barProblem = '';
+  autoTried = false;
+  barRetries = 0;
+  if (on) {
+    if (follow.mode) catchUp(); // the bar is about what the video shows now
+    autoFollow();
+  }
+  analyse(); // with one line for the bar, with all of them for the panel
+  if (on) pushBar(); else { renderBoard(); renderAnalysis(); }
+}
+
+// With only the bar on screen there is no Follow button in sight: it follows by itself, once for each video or board.
+let autoTried = false, barRetries = 0;
+function autoFollow() {
+  if (!barMode || autoTried || follow.mode || page.locked || ownWork || !(page.board || page.video)) return;
+  autoTried = true;
+  $('auto').checked = true;
+  $('auto').onchange();
+}
+
+function barCommand(command) {
+  if (command === 'follow') {
+    barProblem = '';
+    ownWork = false;
+    autoTried = true;
+    $('auto').checked = !follow.mode;
+    $('auto').onchange();
+  } else if (command === 'turn') otherTurn();
+  else if (command === 'next') nextBoard();
+  pushBar();
 }
 
 // White's share of the eval bar, 0 to 100.
@@ -356,6 +450,7 @@ function whiteShare(top) {
 }
 
 function renderAnalysis() {
+  if (barMode) { pushBar(); return; }
   const lines = page.locked ? [] : engine.lines;
   const top = lines[0];
   $('bestMove').textContent = '—';
@@ -364,11 +459,10 @@ function renderAnalysis() {
   $('lines').innerHTML = '';
   $('arrows').innerHTML = '';
   $('evalbar').classList.toggle('flipped', flipped);
-  if (page.locked) { postSummary('Off during the game'); renderBoard(); return; }
+  if (page.locked) { renderBoard(); return; }
   if (game && game.isGameOver()) {
     $('bestMove').textContent = game.isCheckmate() ? 'Checkmate' : 'Draw';
     $('bestEval').textContent = game.isCheckmate() ? (game.turn() === 'w' ? '0-1' : '1-0') : '½-½';
-    postSummary($('bestMove').textContent);
     $('evalfill').style.height = whiteShare(null) + '%';
     renderBoard();
     return;
@@ -381,7 +475,6 @@ function renderAnalysis() {
   $('bestMove').textContent = san;
   $('bestEval').textContent = fmtScore(top);
   $('depth').textContent = 'depth ' + top.depth;
-  postSummary(`${san}  ${fmtScore(top)}`);
 
   let svg = '';
   for (let i = lines.length - 1; i >= 0; i--) {
@@ -453,6 +546,7 @@ function setPosition(rawFen, src, opts = {}) {
 // What was read from a picture, how sure the reader is, and what to do about it.
 
 function showNote({ kind = 'info', text, actions = [] }) {
+  if (kind === 'err') barProblem = text;
   const n = $('scanNote');
   n.className = kind === 'info' ? 'note' : `note ${kind}`;
   $('noteText').textContent = text;
@@ -503,6 +597,7 @@ function applyLock() {
     setStatus('');
   } else if (wasLocked) {
     setStatus('The game is over: Pawnshot is back on. Press Snapshot to read the final position.');
+    autoTried = false;
     analyse();
   }
   wasLocked = on;
@@ -559,6 +654,8 @@ function askSnapshot(auto) { // fire and forget: Follow polling on a chess site
 window.addEventListener('message', (e) => {
   const d = e.data || {};
   if (d.type === 'toggleCompact') { setCompact(!compact); return; }
+  if (d.type === 'view') { setBarMode(!!d.bar); return; }
+  if (d.type === 'bar') { barCommand(d.command); return; }
   if (d.type === 'page') { onPage(d); return; }
   if (d.type === 'shown') { onShown(!!d.visible); return; }
   if (d.type === 'followFrame') { onFollowFrame(d); return; }
@@ -633,8 +730,10 @@ function followPage(d) {
 }
 
 function onPage(info) {
+  const had = page;
   const lockChanged = !!info.locked !== !!page.locked || (info.locked && info.reason !== page.reason);
   page = { site: info.site || null, locked: !!info.locked, kind: info.kind || null, reason: info.reason || '', board: !!info.board, video: !!info.video };
+  if (page.board !== had.board || page.video !== had.video) autoTried = false;
   if (lockChanged) applyLock(); else updateFollowChip();
   // A stream that is buffering or changing quality has no picture for a moment: only a video that stays away ends
   // Follow.
@@ -643,6 +742,7 @@ function onPage(info) {
   if (follow.mode === 'video' && !page.video) {
     videoGone = setTimeout(() => { if (follow.mode === 'video' && !page.video) stopFollowing(); }, 20000);
   }
+  autoFollow();
 }
 let videoGone = null;
 
@@ -656,6 +756,8 @@ function onShown(visible) {
     analyse();
     renderAnalysis();
     refreshPlan();
+    autoTried = false;
+    autoFollow();
   }
 }
 
@@ -700,9 +802,11 @@ async function countScan(out) {
 }
 
 // Read the current video frame. -> the scan flow's outcome, or null when there is no readable video.
+let videoRefused = false; // the site does not let its video be read at all
 async function readVideo() {
   const v = await videoFrame();
   if (v.locked) { onPage({ ...page, locked: true, reason: v.error }); return { ok: false, kind: 'cancelled' }; }
+  videoRefused = !!v.tainted;
   if (!v.ok || !v.blob) return null;
   const out = await flow.scanBlob(v.blob, null, 'video');
   out.frameSize = v.size;
@@ -726,6 +830,7 @@ async function snapshot(ev) {
     if (s && s.fen) {
       setBusy(false);
       history = []; future = [];
+      ownWork = false;
       pageBlack = null;
       sameWayUp(s);
       setPosition(sureTurn(s), s.src);
@@ -1070,7 +1175,12 @@ async function startVideoFollow() {
     if (out && out.kind === 'cancelled') { stopFollowing(); return; }
     if (!out) {
       stopFollowing();
-      showNote({ kind: 'err', text: 'The video picture could not be read right now. Try again in a moment.' });
+      showNote({ kind: 'err', text: videoRefused ? 'This site does not let its video be read, so it cannot be followed. Shift+click Snapshot reads the screen instead.' : 'The video picture could not be read right now. Try again in a moment.' });
+      if (barMode && !videoRefused && barRetries < 6) { // the player is still loading: nobody is there to press Follow again
+        barRetries++;
+        setTimeout(() => { autoTried = false; autoFollow(); }, 2500);
+      }
+      pushBar();
       return;
     }
     if (out.blob) { lastShot = out.blob; shotFrame = out.frameSize || null; }
@@ -1393,6 +1503,7 @@ async function followMiss() {
   }
   if (follow.fails === 6) {
     follow.warned = true;
+    pushBar();
     showNote({ kind: 'warn', text: 'The board in the video is hard to read right now. Following keeps trying; press Snapshot to read it now.' });
   }
 }
@@ -1463,8 +1574,10 @@ $('auto').onchange = () => {
   autoTimer = null;
   lastAutoFen = null;
   stopVideoFollow();
-  if (!$('auto').checked) return;
+  if (!$('auto').checked) { pushBar(); return; }
   if (page.locked) { $('auto').checked = false; return; }
+  ownWork = false;
+  barProblem = '';
   if (page.board) {
     follow.mode = 'dom';
     pageBlack = null;
@@ -1559,6 +1672,7 @@ function renderMoves() {
 }
 
 function renderLive() {
+  pushBar();
   const el = $('live');
   const on = !!follow.mode && !!follow.state && !page.locked;
   el.hidden = !on;
@@ -1613,6 +1727,7 @@ const editor = createEditor({
     $('turn').value = 'auto';
     flipped = view;
     const wasFollowing = stopFollowing();
+    ownWork = true;
     setPosition(fenFrom({ grid, turn, castle }), 'edited on the panel');
     if (wasFollowing) setStatus('Follow is off while you edit. Press Snapshot to go back to the page.');
   },
@@ -1637,6 +1752,7 @@ const UPSELL_WHY = {
 };
 const upsellOpen = () => document.body.classList.contains('upsell');
 function openUpsell(reason) {
+  if (reason === 'followTime') { barProblem = `Today’s ${FREE_LIMITS.followMinutes} free minutes of Follow are used up`; pushBar(); }
   $('upsellWhy').textContent = UPSELL_WHY[reason] || UPSELL_WHY.info;
   document.body.classList.add('upsell');
 }
@@ -1728,8 +1844,9 @@ $('snap').onclick = snapshot;
 $('editBtn').onclick = editCurrent;
 $('undo').onclick = undoMove;
 $('redo').onclick = redoMove;
-$('go').onclick = () => setPosition($('fen').value);
-$('fen').addEventListener('keydown', (e) => { if (e.key === 'Enter') setPosition($('fen').value); });
+const pasteFen = () => { ownWork = true; setPosition($('fen').value); };
+$('go').onclick = pasteFen;
+$('fen').addEventListener('keydown', (e) => { if (e.key === 'Enter') pasteFen(); });
 $('flip').onclick = () => { flipped = !flipped; renderBoard(); renderAnalysis(); };
 $('turn').onchange = () => curFen && setPosition(curFen, undefined, { keep: true });
 $('multipv').onchange = () => {

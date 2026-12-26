@@ -55,6 +55,7 @@ export function bootHost({ html = "<p>page</p>", url = "https://www.youtube.com/
   const rect = (el, x, y, width, height) => { el.getBoundingClientRect = () => ({ x, y, left: x, top: y, width, height, right: x + width, bottom: y + height }); };
   before(w, rect);
   w.eval(fs.readFileSync(`${ROOT}/fairplay.js`, "utf8"));
+  w.eval(fs.readFileSync(`${ROOT}/evalbar.js`, "utf8"));
   const run = () => w.eval(fs.readFileSync(`${ROOT}/content.js`, "utf8"));
   run();
   const host = w.document.querySelector("[data-pawnshot-host]");

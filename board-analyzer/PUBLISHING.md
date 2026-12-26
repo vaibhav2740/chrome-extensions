@@ -156,7 +156,7 @@ exact size and adds a caption band over Chrome's tab bar:
 |---|---|---|
 | 1 | A game video playing, panel open on the right, Follow on and a few moves in: move list, eval bar and best-move arrow visible | `python3 scripts/store-shot.py 1-follow "The board follows the video, move by move"` |
 | 2 | A page or picture with a board (an article, a puzzle image, a paused video), panel just after Snapshot with the lines showing | `python3 scripts/store-shot.py 2-snapshot "Scan any board: videos, screenshots, pictures"` |
-| 3 | The minimized pill (best move + eval) over the playing video | `python3 scripts/store-shot.py 3-pill "Out of the way while you watch"` |
+| 3 | Only the eval bar, docked beside the board in the playing video | `python3 scripts/store-shot.py 3-bar "Just the eval bar, beside any stream"` |
 | 4 | A lichess or chess.com game against a person, in progress, with the panel showing "Game in progress" | `python3 scripts/store-shot.py 4-fairplay "Fair play: off during live games"` |
 | 5 | The settings page (gear icon), Free vs Premium | `python3 scripts/store-shot.py 5-plans "Free to use. Pay once for unlimited Follow"` |
 
@@ -170,7 +170,7 @@ clicks shown) to `store/demo.mov`; Cmd+Shift+5 works too. A running order:
 1. A chess video playing; click the Pawnshot icon, the panel appears (0–5 s).
 2. Snapshot: the position and the best move appear (5–10 s).
 3. Follow on: moves arrive with the video, including a quick run (10–35 s).
-4. ← to look back, → to catch up; minimize to the pill (35–45 s).
+4. ← to look back, → to catch up; shrink it to the eval bar (35–45 s).
 5. A chess.com game vs a bot: "Game in progress" (45–55 s).
 
 ## 6. How Pawnshot competes, and after publishing

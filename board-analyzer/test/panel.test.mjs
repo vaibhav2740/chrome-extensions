@@ -303,7 +303,7 @@ check("a deeper line with the same best move does not rebuild the 64 squares", w
 FakeWorker.last.emit("info depth 16 multipv 1 score cp 20 lowerbound pv d2d4");
 await sleep(160);
 check("half-finished 'lowerbound' lines are ignored (no jumping eval)", $("bestMove").textContent === "e4" && $("bestEval").textContent === "+0.33", $("bestMove").textContent + " " + $("bestEval").textContent);
-check("the best move is sent to the host for the minimized pill", posted.some((m) => m.type === "summary" && /^e4\s+\+0\.33/.test(m.text)), JSON.stringify(posted.filter((m) => m.type === "summary").slice(-2)));
+check("the eval bar's messages are only sent while it is on screen", !posted.some((m) => m.type === "eval"));
 
 // ---------------- Part B: host shell (content.js) ----------------
 console.log("B. host shell");
@@ -311,6 +311,7 @@ const hostDom = new JSDOM("<!doctype html><body><p>page</p></body>", { url: "htt
 const hw = hostDom.window;
 hw.chrome = { runtime: { getURL: (p) => `chrome-extension://abc/${p}`, sendMessage: (m, cb) => cb && cb(null), lastError: undefined } };
 const code = fs.readFileSync(`${COPY}/content.js`, "utf8");
+hw.eval(fs.readFileSync(`${COPY}/evalbar.js`, "utf8"));
 hw.eval(code);
 const host = [...hw.document.documentElement.children].find((e) => e.tagName === "DIV");
 const frame = host.shadowRoot.querySelector("iframe");
@@ -332,8 +333,8 @@ check("never collapses below a usable height", frame.style.height === "200px", f
 hw.dispatchEvent(new hw.MessageEvent("message", { data: { type: "close" }, origin: "https://evil.example", source: frame.contentWindow }));
 check("messages from other origins are ignored", host.style.display !== "none");
 const [compactBtn, minBtn, closeBtn] = bar.querySelectorAll("button");
-check("header has Compact, Minimize and Close buttons (no decorative dash)", bar.querySelectorAll("button").length === 3 && /Compact/.test(compactBtn.title) && /Minimi/.test(minBtn.title) && /Hide/.test(closeBtn.title) && bar.querySelectorAll("span").length === 1);
-check("starts open at full width, higher on screen than before (top 24px, was 80px)", host.dataset.minimized === "false" && frame.style.display === "block" && host.style.width === "374px" && parseFloat(host.style.top) <= 24, `${host.style.width} top=${host.style.top}`);
+check("header has Compact, Minimize and Close buttons (no decorative dash)", bar.querySelectorAll("button").length === 3 && /Compact/.test(compactBtn.title) && /Only the eval bar/.test(minBtn.title) && /Hide/.test(closeBtn.title) && bar.querySelectorAll("span").length === 1);
+check("starts open at full width, higher on screen than before (top 24px, was 80px)", host.dataset.view === "panel" && host.style.width === "374px" && parseFloat(host.style.top) <= 24, `${host.style.width} top=${host.style.top}`);
 // ---- compact button ----
 const toPanel = [];
 frame.contentWindow.postMessage = (...a) => toPanel.push(a[0]);
@@ -346,9 +347,11 @@ fromPanel({ type: "layout", compact: false, width: 372 });
 check("back to the full width", host.style.width === "374px" && host.dataset.compact === "false" && /Compact view/.test(compactBtn.title));
 fromPanel({ type: "layout", compact: true, width: 296 });
 minBtn.click();
-check("while minimized the compact button is hidden and the pill keeps its own width", compactBtn.style.display === "none" && host.style.width === "248px");
-minBtn.click();
-check("restoring brings back the compact width and the button", compactBtn.style.display !== "none" && host.style.width === "298px");
+const barEl = hw.document.querySelector("[data-pawnshot-bar]");
+const openPanel = () => barEl.shadowRoot.querySelector("button.open").click();
+check("only the eval bar: the panel is out of sight but its frame is still on the page (Chrome would slow a hidden one down)", host.style.opacity === "0" && host.style.width === "1px" && host.style.pointerEvents === "none" && host.hasAttribute("inert") && host.style.display !== "none" && frame.style.display === "block" && barEl.style.display === "block");
+openPanel();
+check("opening it again brings back the compact width and the header", bar.style.display === "flex" && host.style.width === "298px" && host.style.opacity === "1" && !host.hasAttribute("inert") && barEl.style.display === "none");
 fromPanel({ type: "layout", compact: false, width: 372 });
 
 // ---- stays fully on screen ----
@@ -363,16 +366,14 @@ hw.dispatchEvent(new hw.Event("resize"));
 fromPanel({ type: "height", height: 640 });
 check("a short panel keeps a comfortable top margin", parseFloat(host.style.top) >= 12 && parseFloat(host.style.top) + hostH() <= 768 - 12 + 0.5);
 minBtn.click();
-check("Minimize collapses to a slim pill (frame hidden)", host.dataset.minimized === "true" && frame.style.display === "none" && host.style.width === "248px" && host.style.borderRadius === "999px", `${host.dataset.minimized} ${frame.style.display} ${host.style.width} ${host.style.borderRadius}`);
-check("button now offers Restore", /Restore/.test(minBtn.title));
-minBtn.click();
-check("Restore brings the panel back", host.dataset.minimized === "false" && frame.style.display === "block" && host.style.borderRadius === "32px");
+check("the bar button leaves only the eval bar and tells the panel", host.dataset.view === "bar" && toPanel.at(-1).type === "view" && toPanel.at(-1).bar === true, JSON.stringify(toPanel.at(-1)));
+openPanel();
+check("and the panel comes back as it was", host.dataset.view === "panel" && toPanel.at(-1).bar === false && host.style.borderRadius === "32px");
 bar.dispatchEvent(new hw.MouseEvent("dblclick", { bubbles: true }));
-check("double-clicking the header minimizes", host.dataset.minimized === "true");
-bar.dispatchEvent(new hw.MouseEvent("dblclick", { bubbles: true }));
-check("and restores", host.dataset.minimized === "false");
+check("double-clicking the header does the same", host.dataset.view === "bar");
+openPanel();
 minBtn.dispatchEvent(new hw.MouseEvent("dblclick", { bubbles: true }));
-check("double-clicking a button does not double-toggle", host.dataset.minimized === "false");
+check("double-clicking a button does not", host.dataset.view === "panel");
 const leftBefore = host.style.left;
 bar.setPointerCapture = () => {};
 minBtn.dispatchEvent(new hw.MouseEvent("pointerdown", { clientX: 5, clientY: 5, bubbles: true }));
