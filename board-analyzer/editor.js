@@ -22,6 +22,12 @@ export function checkPosition(grid, turn) {
   if (grid[0].some((c) => c === 'P' || c === 'p') || grid[7].some((c) => c === 'P' || c === 'p')) {
     return 'Pawns cannot stand on the first or last row.';
   }
+  // A second queen, a third rook... is a promoted pawn: there cannot be more of them than pawns are missing.
+  for (const [side, pieces] of [['White', 'QRBN'], ['Black', 'qrbn']]) {
+    const pawns = count(side === 'White' ? 'P' : 'p');
+    const promoted = [...pieces].reduce((n, c, i) => n + Math.max(0, count(c) - (i ? 2 : 1)), 0);
+    if (promoted > 8 - pawns) return `${side} has too many pieces.`;
+  }
   try {
     const g = new Chess(`${gridToPlacement(grid)} ${turn === 'w' ? 'b' : 'w'} - - 0 1`);
     if (g.isCheck()) return (turn === 'w' ? 'Black' : 'White') + ' is in check but it is not their move.';
