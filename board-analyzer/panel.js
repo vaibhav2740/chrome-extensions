@@ -434,6 +434,23 @@ function whiteShare(top) {
   return 50 + 50 * (2 / (1 + Math.exp(-top.cp / 250)) - 1);
 }
 
+// The two things read at a glance roll into place when they change (Apple's "numeric content transition"); while the
+// engine is still changing its mind, not more often than the eye can follow.
+const rolled = { bestMove: { text: '', at: 0 }, bestEval: { text: '', at: 0, v: 0 } };
+function rollChanged() {
+  let calm = false;
+  try { calm = matchMedia('(prefers-reduced-motion: reduce)').matches; } catch (e) { /* no such setting */ }
+  for (const id of ['bestMove', 'bestEval']) {
+    const el = $(id), r = rolled[id], text = el.textContent, now = Date.now();
+    if (!text || text === '—' || text === r.text) continue;
+    const v = parseFloat(text.replace('M', '9')) || 0, up = id === 'bestMove' || v >= r.v;
+    Object.assign(r, { text, v });
+    if (calm || !el.animate || now - r.at < 600) continue;
+    r.at = now;
+    el.animate([{ transform: `translateY(${up ? 40 : -40}%)`, opacity: 0 }, { transform: 'none', opacity: 1 }], { duration: 320, easing: 'cubic-bezier(0.2, 0.8, 0.2, 1)' });
+  }
+}
+
 function renderAnalysis() {
   document.body.style.setProperty('--lines', String(Math.min(limits.maxLines, +$('multipv').value || 3)));
   if (barMode) { pushBar(); return; }
@@ -450,6 +467,7 @@ function renderAnalysis() {
     $('bestMove').textContent = game.isCheckmate() ? 'Checkmate' : 'Draw';
     $('bestEval').textContent = game.isCheckmate() ? (game.turn() === 'w' ? '0-1' : '1-0') : '½-½';
     $('evalfill').style.height = whiteShare(null) + '%';
+    rollChanged();
     renderBoard();
     return;
   }
@@ -461,6 +479,7 @@ function renderAnalysis() {
   $('bestMove').textContent = san;
   $('bestEval').textContent = fmtScore(top);
   $('depth').textContent = 'depth ' + top.depth;
+  rollChanged();
 
   let svg = '';
   for (let i = lines.length - 1; i >= 0; i--) {
@@ -608,6 +627,7 @@ function updateFollowChip() {
   const chip = $('followChip'), on = !!follow.mode;
   document.body.classList.toggle('can-follow', on || page.board || page.video);
   $('followLabel').textContent = on ? 'Following' : page.video && !page.board ? 'Follow video' : 'Follow';
+  chip.classList.toggle('seeking', on && ['start', 'seek'].includes(follow.state));
   chip.title = on ? 'Following. Click to stop' : page.board ? 'Keep the board in step with the board on this page' : 'Keep the board in step with the video as it plays';
 }
 

@@ -95,7 +95,7 @@ const say = (o) => H.fromPanel({ type: "eval", state: "live", text: "Following t
 const scale = () => +/scaleY\(([\d.]+)\)/.exec(q(".fill").style.transform)[1];
 say({ pct: 62, score: "1.2", full: "+1.24", best: "Nf3", depth: 18 });
 check("White ahead: White's share grows from the bottom, the number stands at White's end", scale() === 0.62 && q(".num").textContent === "1.2" && q(".num").classList.contains("low") && q(".num").classList.contains("w"));
-check("the details name the move, the evaluation, the depth and whose turn it is", q(".best b").textContent === "Nf3" && q(".best span").textContent === "+1.24" && /18/.test(q(".best i").textContent) && q(".turn").textContent === "White to move" && q(".txt").textContent === "Following the video");
+check("the details name the move, the evaluation, the depth and whose turn it is", q(".best b").textContent === "Nf3" && q(".best span").textContent === "+1.24" && /18/.test(q(".depth").textContent) && q(".turn").textContent === "White to move" && q(".txt").textContent === "Following the video");
 check("and a screen reader hears it", /\+1\.24, best move Nf3/.test(cap.getAttribute("aria-label")));
 say({ pct: 30, score: "2.1", full: "-2.10" });
 check("Black ahead: the number moves to Black's end", q(".num").classList.contains("high") && q(".num").classList.contains("b"));
@@ -107,6 +107,29 @@ say({ pct: 100, score: "1-0", full: "Checkmate", over: true });
 check("checkmate does not", scale() === 1);
 say({ state: "wait", text: "No board on screen. Watching for it.", pct: 62, score: "1.2", full: "+1.24" });
 check("while the video shows no board the last number stays, dimmed", wrap.classList.contains("wait") && q(".num").textContent === "1.2");
+{
+  const syms = ["live", "wait", "busy", "off", "locked", "err"].map((state) => { say({ state }); const s = [...wrap.querySelectorAll(".sym")].map((x) => x.innerHTML); return s[0] === s[1] ? s[0] : ""; });
+  check("every state has a symbol of its own, the same in the bar and in the details (not only a colour)", syms.every((s) => s.includes("<svg")) && new Set(syms).size === 6);
+  const css = [...bar().shadowRoot.querySelectorAll("style")].map((s) => s.textContent).join("") + [...(bar().shadowRoot.adoptedStyleSheets || [])].flatMap((s) => [...s.cssRules].map((r) => r.cssText)).join("");
+  const sizes = [...css.matchAll(/font(?:-size)?:[^;}]*?([\d.]+)px/g)].map((m) => +m[1]).concat(parseFloat(q(".num").style.fontSize));
+  check("no text is smaller than 11 px, in the shortest bar as well", sizes.length > 5 && Math.min(...sizes) >= 11, sizes.join());
+  const moved = [], count = (n) => moved.filter((c) => c === n).length;
+  H.w.HTMLElement.prototype.animate = function (f, o) { moved.push(this.className.split(" ")[0] || this.tagName); check.last = o.duration; };
+  say({ pct: 62, score: "1.2", full: "+1.24", best: "Nf3" });
+  const n0 = count("num");
+  say({ pct: 63, score: "1.2", full: "+1.24", best: "Nf3", depth: 20 });
+  check("a deeper look that changes nothing moves nothing", count("num") === n0);
+  say({ pct: 66, score: "1.5", full: "+1.50", best: "Nf3" });
+  check("a new number rolls in, for less than 2 seconds, and is there at once", count("num") === n0 + 1 && check.last < 2000 && q(".num").textContent === "1.5");
+  H.w.matchMedia = () => ({ matches: true });
+  say({ pct: 60, score: "0.9", full: "+0.90", best: "Nf3" });
+  check("not for those who asked for less motion", count("num") === n0 + 1 && q(".num").textContent === "0.9");
+  delete H.w.matchMedia; delete H.w.HTMLElement.prototype.animate;
+  say({ following: true }); const a = q(".main").innerHTML; say({ following: false }); const b2 = q(".main").innerHTML;
+  check("Follow and Pause have a symbol each", /svg.*Pause/.test(a) && /svg.*Follow/.test(b2) && a !== b2);
+  const order = [...wrap.querySelectorAll(".pod .txt, .pod .best, .pod .about, .pod .main")].map((x) => x.className.split(" ")[0]).join();
+  check("the details keep the order of the bar: state, evaluation, then the buttons", order === "txt,best,about,main", order);
+}
 say({ state: "busy", pct: null, score: "" });
 check("before anything was read it shows no number", q(".num").textContent === "" && scale() === 0.5);
 say({ boards: 2 });

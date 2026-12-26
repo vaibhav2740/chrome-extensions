@@ -5,28 +5,38 @@
 // Place: docked to the left or right edge of the board, as tall as the board, and it goes where the board goes (another
 // layout, theatre mode, full screen, scrolling). Dragged away it stays where it was put and can be resized; dragged
 // back to an edge of the board it docks again.
+//
+// It follows Apple's guide for Live Activities (Human Interface Guidelines, System experiences): the bar is the
+// minimal form, the details are the same thing enlarged, so everything keeps its place (state first, then the
+// evaluation, then what can be pressed); one main button; no text under 11 px; the state has a symbol of its own and
+// not only a colour; a number that changes rolls, briefly, and nothing moves when nothing changed.
 globalThis.__pawnshotBar = (() => {
   const GAP = 6, EDGE = 6, MIN_H = 120, SNAP = 34;
   const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
-  const widthFor = (h) => Math.round(clamp(h * 0.065, 24, 32));
+  const widthFor = (h) => Math.round(clamp(h * 0.065, 27, 32)); // 27: room for "0.0" at 11 px
+  const POD = 196;
 
   const CSS = `
 * { box-sizing: border-box; }
-.wrap { position: absolute; inset: 0; font: 12px/1.35 -apple-system, BlinkMacSystemFont, "SF Pro Text", "Helvetica Neue", system-ui, sans-serif; -webkit-font-smoothing: antialiased; }
+.wrap { --key: rgba(255,255,255,.34); position: absolute; inset: 0; font: 12px/1.35 -apple-system, BlinkMacSystemFont, "SF Pro Text", "Helvetica Neue", system-ui, sans-serif; -webkit-font-smoothing: antialiased; }
 .cap { position: absolute; inset: 0; display: flex; flex-direction: column; padding: 3px; border-radius: 999px; cursor: grab; touch-action: none; user-select: none; -webkit-user-select: none; outline: none;
   background: linear-gradient(180deg, rgba(255,255,255,.20), rgba(255,255,255,.07) 30%, rgba(255,255,255,.12)), rgba(24,26,36,.42);
   -webkit-backdrop-filter: blur(12px) saturate(180%); backdrop-filter: blur(12px) saturate(180%);
-  box-shadow: inset 0 0 0 .5px rgba(255,255,255,.38), inset 0 1px 1px rgba(255,255,255,.35), 0 0 0 .5px rgba(0,0,0,.35), 0 8px 24px rgba(0,0,0,.34); }
+  box-shadow: inset 0 0 0 .5px var(--key), inset 0 1px 1px rgba(255,255,255,.35), 0 0 0 .5px rgba(0,0,0,.35), 0 8px 24px rgba(0,0,0,.34); }
 .basic .cap { background: #262936; -webkit-backdrop-filter: none; backdrop-filter: none; }
 .moving .cap { cursor: grabbing; -webkit-backdrop-filter: none; backdrop-filter: none; background: rgba(38,41,54,.9); }
 .snap .cap { box-shadow: 0 0 0 2px #0a84ff, 0 8px 24px rgba(0,0,0,.34); }
 .cap:focus-visible { box-shadow: 0 0 0 2.5px #0a84ff, 0 8px 24px rgba(0,0,0,.34); }
-.head { flex: none; height: 13px; display: flex; align-items: center; justify-content: center; }
-.dot { width: 6px; height: 6px; border-radius: 50%; background: rgba(255,255,255,.45); box-shadow: 0 0 0 .5px rgba(0,0,0,.35); transition: background .25s; }
-.live .dot { background: #30d158; }
-.wait .dot, .busy .dot { background: #ff9f0a; animation: breathe 1.6s ease-in-out infinite; }
-.err .dot { background: #ff453a; }
-@keyframes breathe { 50% { opacity: .3; } }
+.head { flex: none; height: 16px; display: flex; align-items: center; justify-content: center; }
+/* what it is doing: a symbol for every state; the colour only repeats it */
+.sym { flex: none; display: block; width: 11px; height: 11px; color: rgba(255,255,255,.72); filter: drop-shadow(0 0 1px rgba(0,0,0,.5)); }
+.sym svg { width: 100%; height: 100%; }
+.live { --key: rgba(48,209,88,.55); } .wait, .busy { --key: rgba(255,179,64,.55); } .err { --key: rgba(255,105,97,.6); }
+.live .sym { color: #30d158; } .wait .sym, .busy .sym { color: #ffb340; } .err .sym { color: #ff6961; }
+.busy .sym svg { animation: turn .9s linear infinite; }
+.wait .sym svg { animation: breathe 1.8s ease-in-out infinite; }
+@keyframes breathe { 50% { opacity: .35; } }
+@keyframes turn { to { transform: rotate(360deg); } }
 .track { position: relative; flex: 1; min-height: 0; border-radius: 999px; overflow: hidden; background: linear-gradient(90deg, #3a3c46, #202229 45%, #17181e); box-shadow: inset 0 0 0 .5px rgba(0,0,0,.5); transition: opacity .3s; }
 .fill { position: absolute; inset: 0; background: linear-gradient(90deg, #fff, #f4f5f8 55%, #dfe2ea); transform-origin: 50% 100%; transform: scaleY(.5); transition: transform .5s cubic-bezier(.22,.8,.24,1); will-change: transform; }
 .black .fill { transform-origin: 50% 0; }
@@ -38,36 +48,59 @@ globalThis.__pawnshotBar = (() => {
 .grip { position: absolute; left: 0; right: 0; bottom: -7px; height: 15px; cursor: ns-resize; touch-action: none; }
 .grip::after { content: ''; position: absolute; left: 50%; bottom: 2px; width: 14px; height: 3px; margin-left: -7px; border-radius: 2px; background: rgba(255,255,255,.85); box-shadow: 0 0 2px rgba(0,0,0,.6); opacity: 0; transition: opacity .18s; }
 .wrap:hover .grip::after { opacity: 1; }
-.pod { position: absolute; width: 196px; padding: 12px; border-radius: 22px; color: rgba(255,255,255,.95); opacity: 0; visibility: hidden; transform: scale(.94); transition: opacity .16s, transform .22s cubic-bezier(.2,.9,.3,1.2), visibility .16s;
+.pod { position: absolute; width: ${POD}px; padding: 14px; border-radius: 30px; /* 30 - 14 = the 16 px ends of the buttons: the curves run parallel */ color: rgba(255,255,255,.95); opacity: 0; visibility: hidden; transform: scale(.94); transition: opacity .16s, transform .22s cubic-bezier(.2,.9,.3,1.2), visibility .16s;
   background: linear-gradient(180deg, rgba(255,255,255,.13), rgba(255,255,255,.04)), rgba(26,28,40,.66);
   -webkit-backdrop-filter: blur(22px) saturate(180%); backdrop-filter: blur(22px) saturate(180%);
-  box-shadow: inset 0 0 0 .5px rgba(255,255,255,.3), inset 0 1px 1px rgba(255,255,255,.28), 0 0 0 .5px rgba(0,0,0,.35), 0 16px 44px rgba(0,0,0,.42); }
+  box-shadow: inset 0 0 0 .5px var(--key), inset 0 1px 1px rgba(255,255,255,.28), 0 0 0 .5px rgba(0,0,0,.35), 0 16px 44px rgba(0,0,0,.42); }
 .basic .pod { background: #1e212d; -webkit-backdrop-filter: none; backdrop-filter: none; }
 .right .pod { left: calc(100% + 8px); transform-origin: 0 50%; } .left .pod { right: calc(100% + 8px); transform-origin: 100% 50%; }
 .open .pod { opacity: 1; visibility: visible; transform: none; }
-.best { display: flex; align-items: baseline; gap: 8px; min-height: 28px; }
-.best b { font-size: 22px; font-weight: 700; letter-spacing: -.02em; line-height: 1.2; }
-.best span { font-size: 13px; font-weight: 600; font-variant-numeric: tabular-nums; }
-.best i { margin-left: auto; font-style: normal; font-size: 11px; font-weight: 500; color: rgba(235,238,255,.6); }
-.txt { margin-top: 2px; font-size: 11.5px; color: rgba(235,238,255,.74); overflow-wrap: anywhere; }
+.top { display: flex; align-items: center; gap: 7px; min-height: 24px; margin-top: -3px; }
+.top .txt { flex: 1; min-width: 0; font-size: 11.5px; font-weight: 500; line-height: 1.3; color: rgba(235,238,255,.8); overflow-wrap: anywhere; }
+.best { display: flex; align-items: baseline; gap: 9px; min-height: 32px; margin-top: 4px; }
+.best b, .best span { white-space: nowrap; }
+.best b { font-size: 24px; font-weight: 700; letter-spacing: -.02em; line-height: 1.2; }
+.best span { font-size: 15px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.about { display: flex; align-items: center; min-height: 24px; margin-top: 4px; }
+.depth { margin-left: auto; white-space: nowrap; font-style: normal; font-size: 11px; font-weight: 500; color: rgba(235,238,255,.6); }
 .btns { display: flex; gap: 6px; margin-top: 10px; }
 button { all: unset; box-sizing: border-box; cursor: pointer; height: 32px; min-width: 32px; display: inline-flex; align-items: center; justify-content: center; border-radius: 999px; font: 600 12px/1 -apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui, sans-serif; color: rgba(255,255,255,.95); background: rgba(255,255,255,.13); transition: background .16s; }
 button:hover { background: rgba(255,255,255,.24); }
 button:focus-visible { box-shadow: 0 0 0 2px #0a84ff; }
 button[hidden] { display: none; }
 button svg { width: 15px; height: 15px; display: block; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
-.main { flex: 1; padding: 0 10px; }
-.turn { height: 24px; margin-top: 8px; padding: 0 10px 0 8px; gap: 6px; font-size: 11px; background: rgba(255,255,255,.09); }
+.main { flex: 1; gap: 7px; padding: 0 12px; }
+button.quiet { height: 24px; min-width: 24px; margin-right: -5px; color: rgba(235,238,255,.62); background: transparent; }
+.quiet svg { width: 12px; height: 12px; }
+.turn { height: 24px; margin-left: -8px; white-space: nowrap; padding: 0 10px 0 8px; gap: 6px; font-size: 11.5px; font-weight: 500; background: transparent; }
 .turn::before { content: ''; width: 9px; height: 9px; border-radius: 50%; background: #fff; box-shadow: 0 0 0 1px rgba(255,255,255,.5); }
 .turn.b::before { background: #17181e; }
 .turn.guess { color: #ffd08a; background: rgba(255,159,10,.18); }
-@media (prefers-reduced-motion: reduce) { .fill, .pod { transition: none; } .dot { animation: none !important; } }
+@media (prefers-reduced-motion: reduce) { .fill, .pod { transition: none; } .sym svg { animation: none !important; } }
 `;
   const svg = (d) => `<svg viewBox="0 0 16 16" aria-hidden="true">${d}</svg>`;
   const ICON = {
     open: svg('<path d="M9.5 2.5h4v4M13.2 2.8 9 7M6.5 13.5h-4v-4M2.8 13.2 7 9"/>'),
     next: svg('<path d="M6 3.5 10.5 8 6 12.5"/>'),
     close: svg('<path d="m4 4 8 8M12 4l-8 8"/>'),
+    follow: svg('<path d="M5.5 3.6v8.8L12.4 8z" fill="currentColor"/>'),
+    pause: svg('<path d="M5.6 4v8M10.4 4v8" stroke-width="2.4"/>'),
+  };
+  // the same few shapes at 11 px in the bar and in the details
+  const sym = (d) => `<svg viewBox="0 0 12 12" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">${d}</svg>`;
+  const SYMBOL = {
+    live: sym('<circle cx="6" cy="6" r="2.4" fill="currentColor" stroke="none"/><circle cx="6" cy="6" r="4.9" stroke-width="1.1" opacity=".6"/>'),
+    busy: sym('<path d="M6 1.4A4.6 4.6 0 1 1 1.4 6"/>'),
+    wait: sym('<circle cx="6" cy="6" r="4.6"/><path d="M6 3.6V6l1.6 1"/>'),
+    off: sym('<path d="M4 2.6v6.8M8 2.6v6.8" stroke-width="2"/>'),
+    locked: sym('<rect x="2.2" y="5.4" width="7.6" height="5.4" rx="1.4" fill="currentColor" stroke="none"/><path d="M4 5.4V3.9a2 2 0 0 1 4 0v1.5" stroke-width="1.4"/>'),
+    err: sym('<path d="M6 1.8v5" stroke-width="2"/><path d="M6 10v.1" stroke-width="2.2"/>'),
+  };
+  const still = () => { try { return matchMedia('(prefers-reduced-motion: reduce)').matches; } catch (e) { return false; } };
+  // A number that changed rolls into place, up when it grew. The new one is there from the first moment.
+  const roll = (node, up) => {
+    if (!node.animate || still()) return;
+    node.animate([{ transform: `translateY(${up ? 55 : -55}%)`, opacity: 0 }, { transform: 'none', opacity: 1 }], { duration: 320, easing: 'cubic-bezier(.2,.8,.2,1)' });
   };
   const STATES = ['live', 'wait', 'busy', 'off', 'locked', 'err'];
 
@@ -93,19 +126,19 @@ button svg { width: 15px; height: 15px; display: block; fill: none; stroke: curr
     wrap.className = 'wrap right off';
     wrap.innerHTML = `
       <div class="cap" role="button" tabindex="0" aria-expanded="false">
-        <div class="head"><span class="dot"></span></div>
+        <div class="head"><span class="sym"></span></div>
         <div class="track"><div class="fill"></div><div class="mid"></div><div class="num w low"></div></div>
       </div>
       <div class="grip" title="Drag to resize"></div>
       <div class="pod" role="group" aria-label="Pawnshot">
-        <div class="best"><b></b><span></span><i></i></div>
-        <div class="txt" role="status"></div>
-        <button class="turn" type="button" title="Wrong side to move? Click to change it"></button>
+        <div class="top"><span class="sym"></span><div class="txt" role="status"></div>
+          <button class="close quiet" type="button" title="Hide (click the extension icon to show again)" aria-label="Hide">${ICON.close}</button></div>
+        <div class="best"><b></b><span></span></div>
+        <div class="about"><button class="turn" type="button" title="Wrong side to move? Click to change it"></button><i class="depth"></i></div>
         <div class="btns">
           <button class="main" type="button"></button>
           <button class="next" type="button" title="Follow the next board in this video" aria-label="Next board" hidden>${ICON.next}</button>
           <button class="open" type="button" title="Open the panel" aria-label="Open the panel">${ICON.open}</button>
-          <button class="close" type="button" title="Hide (click the extension icon to show again)" aria-label="Hide">${ICON.close}</button>
         </div>
       </div>`;
     root.appendChild(wrap);
@@ -125,9 +158,9 @@ button svg { width: 15px; height: 15px; display: block; fill: none; stroke: curr
       el.style.top = at.y + 'px';
       el.style.width = w + 'px';
       el.style.height = at.h + 'px';
-      num.style.fontSize = (w >= 30 ? 11 : w >= 27 ? 10 : 9.5) + 'px';
+      num.style.fontSize = (w >= 31 ? 12 : 11) + 'px';
       // the details open on the side with room, away from the board if possible
-      const podW = 196 + 8 + EDGE;
+      const podW = POD + 8 + EDGE;
       const right = at.x + w + podW <= innerWidth, left = at.x - podW >= 0;
       const away = place.dock && dockedSide === 'left' ? 'left' : 'right';
       const side = away === 'left' ? (left ? 'left' : 'right') : (right ? 'right' : 'left');
@@ -257,7 +290,9 @@ button svg { width: 15px; height: 15px; display: block; fill: none; stroke: curr
     // d: { state, text, pct (White's share, 0-100, or null), score, full, best, depth, black, turn, following, boards }
     function update(d) {
       const pct = Number.isFinite(d.pct) ? clamp(d.pct, 0, 100) : null;
+      const was = shown || {};
       shown = d;
+      if (d.state !== was.state) for (const s of wrap.querySelectorAll('.sym')) s.innerHTML = SYMBOL[d.state] || SYMBOL.off;
       for (const s of STATES) wrap.classList.toggle(s, d.state === s);
       wrap.classList.toggle('black', !!d.black);
       // a sliver of the losing side always stays, so the bar is never mistaken for an empty one
@@ -268,14 +303,16 @@ button svg { width: 15px; height: 15px; display: block; fill: none; stroke: curr
       num.className = `num ${white ? 'w' : 'b'} ${white !== !!d.black ? 'low' : 'high'}`; // at the end of the side that is ahead
       q('.best b').textContent = d.best || '—';
       q('.best span').textContent = d.full || '';
-      q('.best i').textContent = d.depth ? `depth ${d.depth}` : '';
+      if (d.score && was.score && d.score !== was.score) { const up = pct >= (Number.isFinite(was.pct) ? was.pct : 50); roll(num, up); roll(q('.best span'), up); }
+      if (d.best && was.best !== d.best) roll(q('.best b'), true);
+      q('.depth').textContent = d.depth ? `depth ${d.depth}` : '';
       q('.txt').textContent = d.text || '';
       const turn = q('.turn');
       turn.hidden = !d.turn;
       turn.className = `turn ${d.turn || ''}${d.guess ? ' guess' : ''}`;
       turn.textContent = `${d.turn === 'b' ? 'Black' : 'White'} to move${d.guess ? '?' : ''}`;
       const main = q('.main');
-      main.textContent = d.following ? 'Pause' : 'Follow';
+      if (d.following !== was.following || !main.firstChild) main.innerHTML = d.following ? `${ICON.pause}Pause` : `${ICON.follow}Follow`;
       main.hidden = d.state === 'locked';
       q('.next').hidden = !(d.boards > 1);
       cap.setAttribute('aria-label', `Pawnshot eval bar. ${d.full ? `${d.full}${d.best ? `, best move ${d.best}` : ''}. ` : ''}${d.text || ''}`);

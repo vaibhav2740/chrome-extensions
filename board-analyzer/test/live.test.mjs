@@ -164,6 +164,24 @@ console.log("3. a camera picture right beside the board");
   H.w.close();
 }
 
+console.log("3b. the Follow button shows what it is doing, without relying on colour");
+{
+  const chip = $("followChip");
+  check("off and on have a symbol each", !!chip.querySelector("svg.sym-off") && !!chip.querySelector("svg.sym-on"));
+  P.w.__panel.follow.state = "watch";
+  $("auto").checked = false; $("auto").onchange();
+  check("not following: nothing moves", !chip.classList.contains("seeking"));
+  $("auto").checked = true; $("auto").onchange();
+  await waitFor(() => F.state === "start", 500);
+  check("while it looks for the board, the symbol moves", chip.classList.contains("seeking"), F.state);
+  $("auto").checked = false; $("auto").onchange();
+  await follow(START);
+  await sharp(START, { seed: 30 });
+  await sleep(5100); // longer than the first start waits for its picture, which never came
+  check("switched off and on again before it had an answer: the old start does not end the new one", F.mode === "video" && $("auto").checked, String(F.mode));
+  check("found: it rests", F.state === "watch" && !chip.classList.contains("seeking"), F.state);
+}
+
 console.log("4. whose move it is, from the first look");
 {
   const MID = "r1bq1rk1/pp2bppp/2n1pn2/3p4/3P4/2NBPN2/PP3PPP/R1BQ1RK1";
