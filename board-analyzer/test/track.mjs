@@ -6,6 +6,10 @@ import { REGION, alignBoard, fastMove } from "../video-track.js";
 import { findLine } from "../notation.js";
 import { TRUE_BOX, frame, guessBox, loadSet, rand } from "./synth.mjs";
 
+// This suite is slow, so its parts run side by side: each track-*.test.mjs sets TRACK_PART and imports this file.
+// (Imported or run without a part it does nothing.)
+const part = (name) => globalThis.TRACK_PART === name;
+
 let fail = 0;
 const check = (n, c, x = "") => { console.log(`  ${c ? "✓" : "✗"} ${n} ${c ? "" : x}`); if (!c) fail++; };
 
@@ -49,6 +53,7 @@ const sets = {
   greenFlat: loadSet("P1_start__A_cburnett_brown.png", [[238, 238, 210], [118, 150, 86]]),
 };
 
+if (part("games")) {
 console.log("1. two games (53 moves: captures, checks, castling both ways, mate) followed square by square");
 for (const [name, set] of Object.entries(sets)) {
   const r = playGame(set);
@@ -62,7 +67,9 @@ for (const [name, set] of [["cburnett", sets.cburnett], ["merida", sets.merida]]
   const r = playGame(set, { blur: true, noise: 6 });
   check(`${name} as a blurry, noisy video: never wrong, most moves still instant (${r.right}/${r.n})`, r.wrong === 0 && r.right >= r.n * 0.85, JSON.stringify(r.why));
 }
+}
 
+if (part("hard")) {
 console.log("1b. harder pictures: the board box a little off, strong highlights, heavy noise, random games");
 for (const [label, o] of [
   ["board finder 30% of a square off to the side", { shift: [0.3, -0.2] }],
@@ -74,6 +81,9 @@ for (const [label, o] of [
   for (const set of Object.values(sets)) { const r = playGame(set, o); wrong += r.wrong; right += r.right; n += r.n; }
   check(`${label}: never a wrong move (${right}/${n} instant)`, wrong === 0 && right >= n * 0.7, `${wrong} wrong`);
 }
+}
+
+if (part("random")) {
 {
   // random legal games (no promotions) on every set, including the wood-textured staunty board of the rook ending
   const staunty = loadSet("P4_rookend__E_staunty_brown.png");
@@ -101,7 +111,9 @@ for (const [label, o] of [
   }
   check(`random games on five piece sets: never a wrong move (${right}/${n} instant)`, wrong === 0 && right >= n * 0.9, wrongs.join(", "));
 }
+}
 
+if (part("rules")) {
 console.log("1c. lining the grid up with the board when the board finder is a little off");
 {
   const g = new Chess(); for (const s2 of GAME.slice(0, 12)) g.move(s2);
@@ -216,6 +228,7 @@ console.log("6. moves played between two reads (findLine)");
   const wrongTurn = findLine("rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR w KQkq - 0 1", "rnbqkbnr/pppp1ppp/8/4p3/4P3/8/PPPP1PPP/RNBQKBNR");
   check("a wrongly guessed side to move is fixed for a single move", wrongTurn && wrongTurn.moves[0].san === "e5");
 }
+}
 
 if (fail) { console.log(`\n${fail} check(s) failed`); process.exit(1); }
-console.log("\nall track checks passed");
+if (globalThis.TRACK_PART) console.log(`\nall track checks passed (${globalThis.TRACK_PART})`);
