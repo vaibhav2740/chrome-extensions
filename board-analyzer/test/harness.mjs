@@ -14,9 +14,19 @@ export function checker() {
 }
 
 export class FakeEngine {
-  constructor(url) { this.url = String(url); this.sent = []; FakeEngine.all.push(this); if (/stockfish/.test(this.url)) FakeEngine.last = this; }
+  constructor(url) {
+    this.url = String(url); this.sent = []; FakeEngine.all.push(this);
+    if (/stockfish/.test(this.url)) FakeEngine.last = this;
+    if (/scanner/.test(this.url)) { FakeEngine.reader = this; setTimeout(() => this.onmessage && this.onmessage({ data: { type: "ready" } }), 0); }
+  }
   postMessage(m) {
     this.sent.push(m);
+    if (m && m.type) { // the board reader: FakeEngine.read(m) says what it sees, FakeEngine.readMs how long it takes
+      setTimeout(() => this.onmessage({ data: { type: "result", id: m.id, result: m.type === "scan" ? FakeEngine.read(m) : { boards: [], imageSize: [1280, 720] } } }), FakeEngine.readMs);
+      return;
+    }
+    if (/^position fen /.test(m)) this.fen = m.slice(13);
+    if (/^go /.test(m) && FakeEngine.think) queueMicrotask(() => { for (const l of FakeEngine.think(this.fen, m) || []) this.onmessage({ data: l }); });
     queueMicrotask(() => {
       if (m === "uci") this.onmessage({ data: "uciok" });
       if (m === "isready") this.onmessage({ data: "readyok" });
@@ -26,6 +36,9 @@ export class FakeEngine {
   terminate() {}
 }
 FakeEngine.all = [];
+FakeEngine.read = () => null;
+FakeEngine.readMs = 5;
+FakeEngine.think = null; // (fen, go command) -> the lines the engine prints
 
 // The panel on its own page. -> { w, $, posted, tell(msg from the host), store, last(type), count(type) }
 export async function bootPanel({ store = {}, page = null } = {}) {

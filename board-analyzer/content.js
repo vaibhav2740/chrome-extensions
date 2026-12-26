@@ -236,7 +236,7 @@
   const slowDevice = (navigator.hardwareConcurrency || 8) <= 4 || (navigator.deviceMemory || 8) <= 4;
   const follow = {
     board: null, region: null, box: null, timer: null, seq: 0, sent: null, prev: null, changedAt: 0,
-    want: false, wantAt: 0, inflight: 0, gap: 0, lastFrame: 0, cost: 0,
+    want: false, wantAt: 0, inflight: 0, gap: 0, lastFrame: 0, cost: 0, partAt: 0,
   };
 
   let thumbCanvas = null;
@@ -252,11 +252,16 @@
     for (let i = 0, j = 0; j < rgb.length; i += 4, j += 3) { rgb[j] = d[i]; rgb[j + 1] = d[i + 1]; rgb[j + 2] = d[i + 2]; }
     return rgb;
   }
+  // How many pixels of the board itself changed. The margin around it does not count: a camera, a clock or a chat right
+  // next to the board never holds still, and every move would wait for it.
   function changed(a, b) {
+    const [bx0, by0, bx1, by1] = (follow.box || [0, 0, 1, 1]).map((v) => Math.max(0, Math.min(1, v)) * REGION);
     let n = 0;
-    for (let j = 0; j < a.length; j += 3) {
-      const d = (a[j] - b[j]) * 0.3 + (a[j + 1] - b[j + 1]) * 0.59 + (a[j + 2] - b[j + 2]) * 0.11;
-      if (d > 28 || d < -28) n++;
+    for (let y = Math.ceil(by0); y < Math.floor(by1); y++) {
+      for (let j = (y * REGION + Math.ceil(bx0)) * 3, end = (y * REGION + Math.floor(bx1)) * 3; j < end; j += 3) {
+        const d = (a[j] - b[j]) * 0.3 + (a[j + 1] - b[j + 1]) * 0.59 + (a[j + 2] - b[j + 2]) * 0.11;
+        if (d > 28 || d < -28) n++;
+      }
     }
     return n;
   }
@@ -325,7 +330,8 @@
       return;
     }
     follow.cost = follow.cost * 0.8 + (performance.now() - t0) * 0.2;
-    const still = !!follow.prev && changed(px, follow.prev) <= STILL;
+    const was = follow.prev;
+    const still = !!was && changed(px, was) <= STILL;
     follow.prev = px;
     const moved = !follow.sent || changed(px, follow.sent) >= MOVED;
     if (moved && !follow.changedAt) follow.changedAt = Date.now();
@@ -333,7 +339,12 @@
     if (moved && (still || Date.now() - follow.changedAt > 1000)) {
       follow.sent = px;
       follow.changedAt = 0;
-      toPanel({ type: 'followTiles', seq: ++follow.seq, px, size: REGION });
+      toPanel({ type: 'followTiles', seq: ++follow.seq, px, size: REGION, ...(still ? {} : { was }) });
+    } else if (moved && was && Date.now() - Math.max(follow.changedAt, follow.partAt) > 300) {
+      // something keeps moving on a part of the board (a stream's pop-up): with the picture from a moment ago the
+      // panel can tell which squares are at rest, and see a move on those without waiting
+      follow.partAt = Date.now();
+      toPanel({ type: 'followTiles', seq: ++follow.seq, px, was, size: REGION, part: true });
     }
     // a sharp picture is taken when the board is still (a busy picture that never settles: after 1.5 s anyway)
     const ready = still || Date.now() - follow.wantAt > 1500;

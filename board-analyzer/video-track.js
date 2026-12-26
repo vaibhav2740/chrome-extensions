@@ -7,13 +7,15 @@
 // not matter, because only the inside of each square is looked at and a flat square counts as empty whatever its
 // colour.
 //
-// Anything unclear (an arrow over the board, a promotion, a cut to another position, a cursor on a square) returns
-// `unsure` and the caller asks the neural reader instead, so a wrong guess is never forced.
+// Squares that are covered or still moving (a pop-up on a stream, an arrow, a cursor) are left out: a move is only taken
+// when every square it touches is in plain sight. Anything else unclear (a promotion, a cut to another position)
+// returns `unsure` and the caller asks the neural reader instead, so a wrong guess is never forced.
 
 import { nameMoves, walker } from './notation.js';
 
 export const REGION = 160; // thumbnail edge
 const K = 10; // looks per square, each way
+const RIM = 8; // looks along each side of a square, close to its edge
 const INSET = 0.2; // part of each square left out on every side: coordinates, highlight borders, a slightly-off box
 
 function luminance(px, size, channels) {
@@ -27,7 +29,8 @@ function luminance(px, size, channels) {
 export function boardStats(px, size, box, channels = 3) {
   const L = luminance(px, size, channels);
   const cw = box.w / 8, ch = box.h / 8;
-  const lum = [], mean = new Float32Array(64), sd = new Float32Array(64);
+  const lum = [], rim = [], mean = new Float32Array(64), sd = new Float32Array(64);
+  const at = (x, y) => L[Math.min(size - 1, Math.max(0, Math.round(y))) * size + Math.min(size - 1, Math.max(0, Math.round(x)))];
   for (let r = 0; r < 8; r++) {
     for (let c = 0; c < 8; c++) {
       const v = new Float32Array(K * K);
@@ -46,11 +49,27 @@ export function boardStats(px, size, box, channels = 3) {
       for (let i = 0; i < v.length; i++) q += (v[i] - m) * (v[i] - m);
       const i = r * 8 + c;
       lum.push(v);
+      const edge = [];
+      for (let k2 = 0; k2 < RIM; k2++) {
+        const t = 0.12 + 0.76 * (k2 / (RIM - 1));
+        for (const [u, w] of [[t, 0.1], [t, 0.9], [0.1, t], [0.9, t]]) edge.push(at(box.x + (c + u) * cw - 0.5, box.y + (r + w) * ch - 0.5));
+      }
+      rim.push(edge);
       mean[i] = m;
       sd[i] = Math.sqrt(q / v.length);
     }
   }
-  return { lum, mean, sd };
+  return { lum, mean, sd, rim };
+}
+
+// Is something drawn over this square? A piece stands in the middle and leaves the rim of its square alone, and a
+// highlight changes all of the rim alike; an arrow, a pop-up or a hand changes some of it.
+function covered(a, b) {
+  const d = b.map((v, i) => v - a[i]);
+  const m = quantile(d, 0.5);
+  let n = 0;
+  for (const v of d) if (Math.abs(v - m) > 22) n++;
+  return n > d.length * 0.2;
 }
 
 // Where exactly the board is. The board finder's box can be off by a fraction of a square. Knowing which squares are
@@ -116,6 +135,13 @@ function shapeDiff(a, ma, b, mb) {
   return s / a.length;
 }
 
+// How alike two squares are drawn, from -1 to 1: the same piece on another square stays close to 1.
+function alike(a, ma, b, mb) {
+  let ab = 0, aa = 0, bb = 0;
+  for (let i = 0; i < a.length; i++) { const x = a[i] - ma, y = b[i] - mb; ab += x * y; aa += x * x; bb += y * y; }
+  return ab / Math.sqrt(aa * bb || 1);
+}
+
 const quantile = (arr, q) => {
   const s = [...arr].sort((x, y) => x - y);
   return s.length ? s[Math.min(s.length - 1, Math.max(0, Math.floor(q * (s.length - 1))))] : 0;
@@ -146,10 +172,23 @@ export function squareOf(i, black) {
 
 // ref, now: thumbnails (REGION x REGION, RGB) of the last known position and of the video now. box: alignBoard's
 // result. fen: the position `ref` shows. black: Black is at the bottom of the picture. lastMove: {from, to} of the
-// move that led to it (its squares may be highlighted).
+// move that led to it (its squares may be highlighted). was: the thumbnail a moment before `now`, when the picture has
+// not come to rest: squares that differ between the two are still moving.
 // -> { moves: [{san, from, to, fen}] } | { none: true } (nothing moved) | { unsure: reason }
-export function fastMove({ ref, now, size = REGION, box, fen, black = false, lastMove = null, channels = 3 }) {
+//    with `hidden`: the drawn squares that could not be judged, if any (see keepHidden)
+export function fastMove({ ref, now, was = null, size = REGION, box, fen, black = false, lastMove = null, channels = 3 }) {
   const A = boardStats(ref, size, box, channels), B = boardStats(now, size, box, channels);
+  const W = was && boardStats(was, size, box, channels);
+  const how = { A, B, W, fen, black, lastMove };
+  // at rest: take the board as it looks. Only when that makes no sense may something be lying over it.
+  const plain = W ? null : judge({ ...how, covers: false });
+  if (plain && !plain.unsure) return { ...plain, hidden: [] };
+  const r = judge({ ...how, covers: true });
+  if (r.moves || W) return r;
+  return { ...plain, hidden: r.hidden || [] };
+}
+
+function judge({ A, B, W, fen, black, lastMove, covers }) {
   const before = drawnBoard(fen.split(' ')[0], black);
   const occ0 = before.map((p) => p !== '.');
 
@@ -172,22 +211,30 @@ export function fastMove({ ref, now, size = REGION, box, fen, black = false, las
   const dThr = Math.max(14, quantile(occD, 0.5) * 3 + 6);
 
   // A square that looks as before keeps what it had; one that changed is empty or occupied by how busy it looks.
-  const occ1 = [];
+  const occ1 = [], hidden = [], open = new Array(64).fill(true);
+  const hide = (i) => { hidden.push(i); open[i] = false; occ1.push(occ0[i]); };
   for (let i = 0; i < 64; i++) {
     const s = B.sd[i];
+    if (W && (shapeDiff(W.lum[i], W.mean[i], B.lum[i], B.mean[i]) > dThr / 2 || Math.abs(W.mean[i] - B.mean[i]) > 24)) { hide(i); continue; }
+    if (covers && !W && d[i] > dThr / 2 && covered(A.rim[i], B.rim[i])) { hide(i); continue; }
     const looksSame = d[i] < dThr && Math.abs(s - A.sd[i]) < Math.max(4, 0.3 * Math.min(s, A.sd[i]));
     if (looksSame) { occ1.push(occ0[i]); continue; }
-    if (s > thr / 1.5 && s < thr * 1.5) return { unsure: 'a square is half covered' };
+    if (s > thr / 1.5 && s < thr * 1.5) { // neither empty nor a piece: something half over it
+      if (!covers) return { unsure: 'a square is half covered' };
+      hide(i);
+      continue;
+    }
     occ1.push(s > thr);
   }
+  if (hidden.length > 20) return { unsure: 'too much of the board is covered', hidden };
 
   const hl = new Set(lastMove ? [lastMove.from, lastMove.to] : []);
   if (occ0.every((v, i) => v === occ1[i])) {
     // no square was emptied or filled: no move. A piece changing in place is a cut to another position, or an arrow.
     for (let i = 0; i < 64; i++) {
-      if (occ0[i] && d[i] > dThr * 1.5 && !hl.has(squareOf(i, black))) return { unsure: 'pieces changed in place' };
+      if (open[i] && occ0[i] && d[i] > dThr * 1.5 && !hl.has(squareOf(i, black))) return { unsure: 'pieces changed in place', hidden };
     }
-    return { none: true };
+    return { none: true, hidden };
   }
 
   // Legal moves (or one move by each side) whose result has pieces on exactly the squares that now look occupied.
@@ -197,7 +244,9 @@ export function fastMove({ ref, now, size = REGION, box, fen, black = false, las
   const starts = [fen, [parts[0], parts[1] === 'w' ? 'b' : 'w', parts[2], '-', parts[4], parts[5]].join(' ')];
   const found = []; // { start, plain: [moves], cells: drawn board after }
   const cellsOf = (w) => Array.from({ length: 64 }, (_, i) => w.cell(w64(i)));
-  const wrong = (w) => { let n = 0; for (let i = 0; i < 64; i++) if ((w.cell(w64(i)) !== '.') !== occ1[i]) n++; return n; };
+  const wrong = (w) => { let n = 0; for (let i = 0; i < 64; i++) if (open[i] && (w.cell(w64(i)) !== '.') !== occ1[i]) n++; return n; };
+  // every square the move changes is in plain sight
+  const inSight = (cells) => cells.every((c, i) => open[i] || c === before[i]);
   const walkers = [];
   for (const start of starts) {
     try { walkers.push({ start, w: walker(start) }); } catch (err) { /* that side cannot move here */ }
@@ -205,11 +254,11 @@ export function fastMove({ ref, now, size = REGION, box, fen, black = false, las
   for (const { start, w } of walkers) {
     for (const m of w.moves()) {
       w.make(m);
-      if (wrong(w) === 0) found.push({ start, plain: [w.plain(m)], cells: cellsOf(w) });
+      if (wrong(w) === 0) { const cells = cellsOf(w); found.push({ start, plain: [w.plain(m)], cells }); }
       w.undo();
     }
   }
-  if (!found.length && walkers.length && walkers[0].start === fen) {
+  if (!found.length && !covers && walkers.length && walkers[0].start === fen) {
     const { w } = walkers[0];
     for (const m1 of w.moves()) {
       w.make(m1);
@@ -223,12 +272,20 @@ export function fastMove({ ref, now, size = REGION, box, fen, black = false, las
       w.undo();
     }
   }
-  if (!found.length) return { unsure: 'no legal move fits' };
+  if (!found.length) return { unsure: 'no legal move fits', hidden };
+
+  // a move that goes on partly out of sight explains it as well (castling, with the king covered): not certain then
+  if (found.some((f) => !inSight(f.cells))) return { unsure: 'part of the move is covered', hidden };
 
   // Of those, keep the ones whose captured squares really changed and whose other pieces really did not.
+  const drawn = (sq) => { const k = (8 - +sq[1]) * 8 + sq.charCodeAt(0) - 97; return black ? 63 - k : k; };
   const fits = found.filter(({ plain, cells }) => {
+    if (covers) { // with things lying about, what now stands on the square must be the piece that left the other one
+      const f = drawn(plain[0].from), t = drawn(plain[0].to);
+      if (alike(A.lum[f], A.mean[f], B.lum[t], B.mean[t]) < 0.55) return false;
+    }
     for (let i = 0; i < 64; i++) {
-      if (!(occ0[i] && occ1[i])) continue;
+      if (!open[i] || !(occ0[i] && occ1[i])) continue;
       const sq = squareOf(i, black);
       if (before[i] !== cells[i]) { if (d[i] < dThr) return false; }
       else if (d[i] > dThr * 1.5 && !hl.has(sq) && !plain.some((m) => m.from === sq || m.to === sq)) return false;
@@ -236,7 +293,20 @@ export function fastMove({ ref, now, size = REGION, box, fen, black = false, las
     return true;
   });
   // promotions (four pieces on the same squares) and real look-alikes go to the reader
-  if (fits.length !== 1) return { unsure: fits.length ? 'more than one move fits' : 'the pieces do not match' };
-  if (fits[0].plain.some((m) => m.promotion)) return { unsure: 'promotion' };
-  return { moves: nameMoves(fits[0].start, fits[0].plain) };
+  if (fits.length !== 1) return { unsure: fits.length ? 'more than one move fits' : 'the pieces do not match', hidden };
+  if (fits[0].plain.some((m) => m.promotion)) return { unsure: 'promotion', hidden };
+  return { moves: nameMoves(fits[0].start, fits[0].plain), hidden };
+}
+
+// The thumbnail to compare with from now on: the new one, but with what stood on the hidden squares before, so what
+// covered them is not taken for a piece once it is gone.
+export function keepHidden(ref, now, size, box, hidden, channels = 3) {
+  if (!hidden || !hidden.length) return now;
+  const out = now.slice();
+  for (const i of hidden) {
+    const x0 = Math.max(0, Math.floor(box.x + (i & 7) * box.w / 8)), x1 = Math.min(size, Math.ceil(box.x + ((i & 7) + 1) * box.w / 8));
+    const y0 = Math.max(0, Math.floor(box.y + (i >> 3) * box.h / 8)), y1 = Math.min(size, Math.ceil(box.y + ((i >> 3) + 1) * box.h / 8));
+    for (let y = y0; y < y1; y++) out.set(ref.subarray((y * size + x0) * channels, (y * size + x1) * channels), (y * size + x0) * channels);
+  }
+  return out;
 }
