@@ -253,10 +253,10 @@ function redoMove() {
   const next = future.pop();
   if (!next) {
     // following a video and looking back: → at the end catches up with the video
-    if (follow.mode === 'video' && track.live && !atLive()) {
+    if (follow.mode && track.live && !atLive()) {
       history.push({ fen: curFen, lastMove });
       $('turn').value = 'auto';
-      setPosition(track.live, 'video: caught up', { lastMove: track.liveLast });
+      setPosition(track.live, `${followed()}: caught up`, { lastMove: track.liveLast });
       track.live = curFen;
     }
     return;
@@ -569,11 +569,68 @@ window.addEventListener('message', (e) => {
   // a Follow tick on a chess site
   if (d.locked) { onPage({ ...page, locked: true, reason: d.reason || page.reason }); return; }
   if (!d.fen || editor.isOpen() || cropSheet.isOpen()) return; // nothing to show, or busy editing
-  if (d.fen === lastAutoFen) return;
-  lastAutoFen = d.fen;
-  history = []; future = [];
-  setPosition(d.fen, d.src);
+  if (follow.mode === 'dom') followPage(d);
 });
+
+// A side to move that was only guessed (no last move on the page) and cannot be: it is the other side's.
+function sureTurn(d) {
+  if (!/guessed/.test(d.src || '')) return d.fen;
+  try {
+    const f = d.fen.split(' '), grid = placementToGrid(f[0]), other = f[1] === 'w' ? 'b' : 'w';
+    if (checkPosition(grid, f[1]) && !checkPosition(grid, other)) { f[1] = other; return f.join(' '); }
+  } catch (e) { /* setPosition says what is wrong */ }
+  return d.fen;
+}
+
+// The page's board is shown the way the page shows it, until the person turns the one here around.
+let pageBlack = null;
+function sameWayUp(d) {
+  if (typeof d.black !== 'boolean' || d.black === pageBlack) return;
+  pageBlack = d.black;
+  if (flipped !== d.black) { flipped = d.black; renderBoard(); renderAnalysis(); }
+}
+
+// Follow on a chess site: what the page's board shows now. Moves are played as moves, so there is a list of them, and
+// stepping back and forth on the page steps back and forth here.
+function followPage(d) {
+  sameWayUp(d);
+  const fen = sureTurn(d);
+  if (fen === lastAutoFen) return;
+  lastAutoFen = fen;
+  const base = track.live, place = fen.split(' ')[0];
+  const jump = () => {
+    history = []; future = [];
+    $('turn').value = 'auto';
+    if (!setPosition(fen, d.src)) return;
+    Object.assign(track, { live: curFen, liveLast: null, recent: [] });
+    renderLive();
+  };
+  if (!base) { jump(); return; }
+  if (place === base.split(' ')[0]) { // the same pieces: only the turn or castling is better known now
+    if (atLive()) { $('turn').value = 'auto'; setPosition(fen, d.src, { keep: true, lastMove }); track.live = curFen; } else track.live = fen;
+    return;
+  }
+  const at = (same) => {
+    if (!atLive()) return false;
+    const k = timeline().findLastIndex(same);
+    if (k < 0) return false;
+    goTo(k);
+    Object.assign(track, { live: curFen, liveLast: lastMove, recent: [] });
+    renderMoves();
+    renderLive();
+    return true;
+  };
+  if (at((p) => p.fen === fen)) return;
+  const line = findLine(base, place, { maxPly: 3, prior: track.recent });
+  if (line) {
+    const last = line.moves[line.moves.length - 1];
+    if (!/guessed/.test(d.src || '')) last.fen = fen; // the page knows the move counters and castling exactly
+    playLive(line.moves);
+    return;
+  }
+  if (at((p) => p.fen.split(' ')[0] === place)) return;
+  jump();
+}
 
 function onPage(info) {
   const lockChanged = !!info.locked !== !!page.locked || (info.locked && info.reason !== page.reason);
@@ -669,7 +726,9 @@ async function snapshot(ev) {
     if (s && s.fen) {
       setBusy(false);
       history = []; future = [];
-      setPosition(s.fen, s.src);
+      pageBlack = null;
+      sameWayUp(s);
+      setPosition(sureTurn(s), s.src);
       return;
     }
   }
@@ -844,7 +903,7 @@ function turnAround() {
 }
 
 // ---------- Follow ----------
-// On chess.com and lichess: re-read the page's board data every 0.8 s (free).
+// On chess.com and lichess: re-read the page's board data about four times a second (free).
 // On a video: the host watches the board area and, each time it settles after a change, sends a small thumbnail
 // (followTiles). Usually the move is found from that alone (video-track.js, about a millisecond). When it is not
 // clear, and in quiet moments to make sure, the panel asks for a sharp picture (followGrab) and reads it with the
@@ -900,6 +959,7 @@ function askFrame() {
 
 // New moves from the video. On the board if the person is watching the live position; otherwise added after the
 // moves they are looking at, so → reaches them.
+const followed = () => (follow.mode === 'dom' ? 'page' : 'video');
 function playLive(moves, weak = null) {
   if (!moves.length) return;
   const showing = atLive();
@@ -909,10 +969,10 @@ function playLive(moves, weak = null) {
     for (const m of moves) { history.push({ fen, lastMove: lm }); fen = m.fen; lm = { from: m.from, to: m.to }; }
     future = [];
     $('turn').value = 'auto';
-    setPosition(fen, 'video: ' + moves.map((m) => m.san).join(' '), { lastMove: lm, scanWeak: weak && weak.size ? weak : null });
+    setPosition(fen, `${followed()}: ` + moves.map((m) => m.san).join(' '), { lastMove: lm, scanWeak: weak && weak.size ? weak : null });
   } else {
     for (const m of moves) future.unshift({ fen: m.fen, lastMove: { from: m.from, to: m.to } });
-    setStatus(`Video: ${moves.map((m) => m.san).join(' ')}. Press → to catch up.`);
+    setStatus(`${followed() === 'page' ? 'Page' : 'Video'}: ${moves.map((m) => m.san).join(' ')}. Press → to catch up.`);
   }
   track.live = showing ? curFen : last.fen;
   track.liveLast = { from: last.from, to: last.to };
@@ -1358,7 +1418,7 @@ function stopVideoFollow() {
 
 // Back to what the video shows now, after looking back through the moves.
 function catchUp() {
-  if (follow.mode !== 'video' || !track.live || atLive() || page.locked) return;
+  if (!follow.mode || !track.live || atLive() || page.locked) return;
   const line = timeline();
   let k = -1;
   for (let i = line.length - 1; i >= 0 && k < 0; i--) if (sameSpot(line[i].fen, track.live)) k = i;
@@ -1366,7 +1426,7 @@ function catchUp() {
   history.push({ fen: curFen, lastMove });
   future = [];
   $('turn').value = 'auto';
-  setPosition(track.live, 'video: caught up', { lastMove: track.liveLast });
+  setPosition(track.live, `${followed()}: caught up`, { lastMove: track.liveLast });
   track.live = curFen;
 }
 
@@ -1407,8 +1467,10 @@ $('auto').onchange = () => {
   if (page.locked) { $('auto').checked = false; return; }
   if (page.board) {
     follow.mode = 'dom';
+    pageBlack = null;
+    setFollowState('watch');
     askSnapshot(true);
-    autoTimer = setInterval(() => { if (shown && !document.hidden) askSnapshot(true); }, 800);
+    autoTimer = setInterval(() => { if (shown && !document.hidden) askSnapshot(true); }, weakDevice() ? 450 : 250);
   } else if (page.video) {
     startFreeFollow();
   } else {
@@ -1463,7 +1525,7 @@ function renderMoves() {
   const steps = line.map((p, i) => (i ? stepSan(line[i - 1], p) : null));
   if (!steps.some(Boolean) || page.locked) { box.hidden = true; box.textContent = ''; return; }
   const cur = history.length;
-  const live = follow.mode === 'video' && track.live && !atLive() ? line.findLastIndex((p) => sameSpot(p.fen, track.live)) : -1;
+  const live = follow.mode && track.live && !atLive() ? line.findLastIndex((p) => sameSpot(p.fen, track.live)) : -1;
   box.textContent = '';
   const chip = (i, text, cls) => {
     const b = document.createElement('button');
@@ -1498,18 +1560,18 @@ function renderMoves() {
 
 function renderLive() {
   const el = $('live');
-  const on = follow.mode === 'video' && !!follow.state && !page.locked;
+  const on = !!follow.mode && !!follow.state && !page.locked;
   el.hidden = !on;
   if (!on) return;
   const behind = follow.state === 'watch' && !atLive();
-  let cls = 'ok', text = 'Live · in step with the video';
+  let cls = 'ok', text = follow.mode === 'dom' ? 'Live · in step with this page' : 'Live · in step with the video';
   if (follow.state === 'start') { cls = 'busy'; text = 'Finding the board…'; }
   else if (follow.state === 'seek') { cls = 'wait'; text = 'No board on screen · watching for it'; }
   else if (follow.state === 'empty') { cls = 'wait'; text = 'Empty board · waiting for the game'; }
   else if (behind) {
     const n = future.length;
     cls = 'behind';
-    text = n ? `${n} move${n === 1 ? '' : 's'} behind the video` : 'Behind the video';
+    text = n ? `${n} move${n === 1 ? '' : 's'} behind the ${followed()}` : `Behind the ${followed()}`;
   }
   el.className = `live ${cls}`;
   $('liveText').textContent = text;

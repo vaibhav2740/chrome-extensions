@@ -25,7 +25,8 @@
     return r.width * r.height;
   }
 
-  // Returns { grid: 8x8 (rank 8 first) of FEN letters or null, justMoved: 'w'|'b'|null, src }
+  // Returns { grid: 8x8 (rank 8 first) of FEN letters or null, justMoved: 'w'|'b'|null, black, moving, src }
+  // black: Black is at the bottom; moving: a piece is on its way, so the squares are not what they will be
   function readChessCom() {
     const boards = [...document.querySelectorAll('wc-chess-board, chess-board')].filter((b) => areaOf(b) > 0);
     if (!boards.length) return null;
@@ -55,7 +56,7 @@
         if (m && colorAt[m[1]]) { justMoved = colorAt[m[1]]; }
       }
     }
-    return { grid, justMoved, src: 'chess.com board' };
+    return { grid, justMoved, black: board.classList.contains('flipped'), moving: false, src: 'chess.com board' };
   }
 
   function readLichess() {
@@ -75,10 +76,12 @@
     };
     const grid = Array.from({ length: 8 }, () => Array(8).fill(null));
     const names = { pawn: 'p', knight: 'n', bishop: 'b', rook: 'r', queen: 'q', king: 'k' };
-    let count = 0;
+    let count = 0, moving = false;
     for (const el of cgBoard.querySelectorAll('piece')) {
-      if (el.classList.contains('ghost')) continue;
       const cls = [...el.classList];
+      // lichess slides pieces with a transform: half-way, a piece looks as if it stood on a square in between
+      if (cls.includes('anim') || cls.includes('dragging')) moving = true;
+      if (cls.includes('ghost') || cls.includes('fading')) continue; // the shadow of a dragged piece, a captured one
       const color = cls.includes('white') ? 'w' : cls.includes('black') ? 'b' : null;
       const type = cls.map((c) => names[c]).find(Boolean);
       const p = pos(el);
@@ -93,7 +96,7 @@
       const letter = p && grid[p[1]][p[0]];
       if (letter) justMoved = letter === letter.toUpperCase() ? 'w' : 'b';
     }
-    return { grid, justMoved, src: 'lichess board' };
+    return { grid, justMoved, black: flipped, moving, src: 'lichess board' };
   }
 
   const hasBoard = () => !!document.querySelector('wc-chess-board, chess-board, cg-board');
@@ -146,11 +149,17 @@
 
   // Follow asks several times a second. The page's own game object is read through the background (a round trip),
   // so only do that when the pieces on screen have changed; otherwise the last answer is still right.
-  let lastRead = null; // { domFen, result }
+  const readPage = () => readChessCom() || readLichess();
+  let lastRead = null; // { domFen, result, tries }
   async function snapshot(auto) {
-    const dom = readChessCom() || readLichess();
+    let dom = readPage();
+    if (dom && dom.moving) {
+      if (auto) return { fen: null, src: 'a piece is moving' }; // the next look, a moment later, sees where it lands
+      for (let i = 0; i < 12 && dom && dom.moving; i++) { await new Promise((r) => setTimeout(r, 50)); dom = readPage(); }
+    }
     const domFen = dom ? gridToFen(dom) : null;
-    if (auto && lastRead && lastRead.domFen === domFen) return lastRead.result;
+    const black = !!(dom && dom.black);
+    if (auto && lastRead && lastRead.domFen === domFen && lastRead.tries > 3) return { ...lastRead.result, black };
     let result = null;
     const main = await mainFen();
     if (main && main.fen) {
@@ -162,8 +171,11 @@
       if (!domFen || placement(full) === placement(domFen)) result = { fen: full, src: main.src };
     }
     if (!result) result = domFen ? { fen: domFen, src: dom.src + ' (turn/castling guessed)' } : { fen: null, src: 'no board found on this page' };
-    lastRead = { domFen, result };
-    return result;
+    // The game object can be a moment behind the pieces (or ahead). Then its turn and castling could not be used yet,
+    // so ask a few more times before settling for the guess.
+    const settled = !main || !main.fen || !domFen || placement(main.fen.trim()) === placement(domFen);
+    lastRead = { domFen, result, tries: settled ? 9 : (lastRead && lastRead.domFen === domFen ? lastRead.tries : 0) + 1 };
+    return { ...result, black };
   }
 
   // ---------- videos (YouTube and other players) ----------
