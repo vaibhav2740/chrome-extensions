@@ -521,6 +521,27 @@ console.log("3f. Follow a broadcast: the board comes and goes");
   $("undo").click();
   check("...so ← does not step into the other game", fenNow().startsWith(AFTER_E5));
 
+  // a read that is a few squares off and that no moves lead to: most often a piece caught in the air
+  {
+    const fen0 = fenNow(), grabs = count("followGrab");
+    const odd = AFTER_E5.replace("RNBQKBNR", "RNBQKB1R"); // the knight on g1 is missing
+    await sharp(odd, seen(odd), { seed: 31 });
+    check("a piece that vanished is not believed at once: a second look is asked for", fenNow() === fen0 && count("followGrab") === grabs + 1, fenNow());
+    await sharp(AFTER_E5, seen(AFTER_E5), { seed: 32 });
+    check("and when it is back, nothing has happened", fenNow() === fen0 && T.doubt === null);
+    await sharp(odd, seen(odd), { seed: 33 });
+    await sharp(odd, seen(odd, { moved: { from: [6, 4], to: [4, 4], white: true } }), { seed: 34 });
+    check("seen twice it is taken, with the side to move from the last-move squares", fenNow().startsWith(odd + " b") && [...w.document.querySelectorAll("#board .sq.last")].map((e) => e.dataset.sq).sort().join() === "e2,e4", fenNow());
+    await sharp(odd, seen(odd), { seed: 35 });
+    const other = "r2q1rk1/pp2bppp/2n1pn2/3p4/3P4/2NBPN2/PP3PPP/R2Q1RK1";
+    const g1 = count("followGrab");
+    await sharp(other, seen(other), { seed: 36 });
+    check("another game altogether is taken at once", fenNow().startsWith(other + " w") && count("followGrab") === g1, fenNow());
+    await sharp(other, seen(other, { moved: { from: [7, 5], to: [5, 3], white: true } }), { seed: 37 });
+    check("a side to move that was a guess is put right as soon as the picture shows the last move", fenNow().startsWith(other + " b"), fenNow());
+    await sharp(AFTER_E5, seen(AFTER_E5), { seed: 38 }); // back to the first game
+  }
+
   // a stream that buffers for a moment
   reply({ type: "page", site: null, locked: false, board: false, video: false });
   await sleep(20);

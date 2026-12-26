@@ -13,7 +13,7 @@ import {
 } from './settings.js';
 import { FREE_LIMITS, THEMES, followLeft, limitsFor, loadPremium, scansLeft, themeAllowed, useFollow, useScan } from './plan.js';
 import { createScanner } from './scanner/client.js';
-import { gridToPlacement, rotateGrid } from './scanner/core.js';
+import { gridToPlacement, placementToGrid, rotateGrid } from './scanner/core.js';
 import { checkBoard } from './scanner/grid.js';
 
 export { chesscomUrl, lichessUrl }; // handy for tests and other pages
@@ -59,14 +59,17 @@ function scheduleAnalysisRender() {
   if (renderTimer) return;
   const wait = Math.max(0, RENDER_GAP - (Date.now() - lastRender));
   const run = () => { renderTimer = null; lastRender = Date.now(); renderAnalysis(); };
-  renderTimer = wait === 0 && typeof window.requestAnimationFrame === 'function'
-    ? window.requestAnimationFrame(run) || true
-    : setTimeout(run, wait || 16);
+  // a timer, not an animation frame: Chrome stops those in a frame that is not on screen (the panel shrunk to its bar)
+  renderTimer = setTimeout(run, wait || 16);
 }
+
+// What is wrong with the position on the board, when it cannot be a real one (then it is shown, not analysed: the
+// engine cannot cope with a king that could be taken).
+let impossible = null;
 
 function analyse() {
   if (!game || page.locked || !shown || editor.isOpen()) return;
-  if (game.isGameOver()) engine.stop(); else engine.analyse(curFen);
+  if (impossible || game.isGameOver()) engine.stop(); else engine.analyse(curFen);
 }
 
 // ---------- turn override ----------
@@ -344,6 +347,14 @@ function postSummary(text) {
   parent.postMessage({ type: 'summary', text }, '*');
 }
 
+// White's share of the eval bar, 0 to 100.
+function whiteShare(top) {
+  if (game && game.isGameOver()) return !game.isCheckmate() ? 50 : game.turn() === 'w' ? 0 : 100;
+  if (!top) return 50;
+  if (top.mate != null) return top.mate > 0 ? 100 : 0;
+  return 50 + 50 * (2 / (1 + Math.exp(-top.cp / 250)) - 1);
+}
+
 function renderAnalysis() {
   const lines = page.locked ? [] : engine.lines;
   const top = lines[0];
@@ -355,8 +366,10 @@ function renderAnalysis() {
   $('evalbar').classList.toggle('flipped', flipped);
   if (page.locked) { postSummary('Off during the game'); renderBoard(); return; }
   if (game && game.isGameOver()) {
-    $('bestMove').textContent = game.isCheckmate() ? 'Checkmate' : 'Game over';
+    $('bestMove').textContent = game.isCheckmate() ? 'Checkmate' : 'Draw';
+    $('bestEval').textContent = game.isCheckmate() ? (game.turn() === 'w' ? '0-1' : '1-0') : '½-½';
     postSummary($('bestMove').textContent);
+    $('evalfill').style.height = whiteShare(null) + '%';
     renderBoard();
     return;
   }
@@ -384,10 +397,7 @@ function renderAnalysis() {
     .join('');
 
   // eval bar (White's share; it turns with the board)
-  let pct = 50;
-  if (top.mate != null) pct = top.mate > 0 ? 100 : 0;
-  else pct = 50 + 50 * (2 / (1 + Math.exp(-top.cp / 250)) - 1);
-  $('evalfill').style.height = pct + '%';
+  $('evalfill').style.height = whiteShare(top) + '%';
   renderBoard();
 }
 
@@ -401,14 +411,24 @@ function setStatus(msg, err = false) {
 // opts: lastMove (highlight), scanWeak (squares to outline: the position came from a picture),
 //       keep (same pieces as before: leave the scan note and outlines alone)
 function setPosition(rawFen, src, opts = {}) {
-  let fen;
+  let fen, next, wrongTurn = null;
+  const check = () => { next = new Chess(fen); return checkPosition(gridFromGame(next), next.turn()); };
   try {
     fen = applyTurnOverride(normalizeFen(rawFen));
-    game = new Chess(fen);
+    impossible = check();
+    if (impossible && $('turn').value !== 'auto') { // it can only be the other side's move
+      const side = $('turn').value === 'w' ? 'White' : 'Black';
+      $('turn').value = 'auto';
+      const why = impossible;
+      fen = normalizeFen(rawFen);
+      impossible = check();
+      if (!impossible) wrongTurn = `It cannot be ${side} to move here. ${why}`;
+    }
   } catch (e) {
     setStatus('Invalid position: ' + (e.message || e), true);
     return false;
   }
+  game = next;
   curFen = fen;
   sel = null;
   lastMove = opts.lastMove || null;
@@ -418,8 +438,10 @@ function setPosition(rawFen, src, opts = {}) {
   }
   if (pendingPromo) { pendingPromo = null; $('promo').hidden = true; $('promo').innerHTML = ''; }
   $('fen').value = fen;
-  setStatus(src ? 'Source: ' + src : '');
-  if (game.isGameOver()) engine.stop(); else analyse();
+  if (impossible) setStatus('This cannot be a real position, so it is not analysed. ' + impossible, true);
+  else if (wrongTurn) setStatus(wrongTurn, true);
+  else setStatus(src ? 'Source: ' + src : '');
+  if (impossible || game.isGameOver()) engine.stop(); else analyse();
   renderBoard();
   renderAnalysis();
   renderMoves();
@@ -731,6 +753,32 @@ const weakSquares = (res, black) => {
   return weak;
 };
 
+// Whose move it is. The coloured squares of the last move say so when the picture shows them (`known`); otherwise it
+// is a guess, and the note offers to change it.
+function readTurn(res, grid) {
+  const m = res.moved;
+  const turn = m && (m.white ? 'b' : 'w');
+  if (m && !checkPosition(grid, turn)) {
+    return { turn, known: true, last: { from: squareName(m.from[0], m.from[1]), to: squareName(m.to[0], m.to[1]) } };
+  }
+  return { turn: guessTurn(grid), known: gridToPlacement(grid) === START_PLACEMENT, last: null };
+}
+
+// The same position with the other side to move (when that is possible).
+function otherTurn() {
+  if (!game || page.locked) return;
+  const grid = gridFromGame(game), turn = game.turn() === 'w' ? 'b' : 'w';
+  const bad = checkPosition(grid, turn);
+  if (bad) { setStatus(`It cannot be ${turn === 'w' ? 'White' : 'Black'} to move here. ${bad}`, true); return; }
+  const live = follow.mode && atLive();
+  const f = curFen.split(' ');
+  f[1] = turn;
+  f[3] = '-';
+  $('turn').value = 'auto';
+  setPosition(f.join(' '), `${turn === 'w' ? 'White' : 'Black'} to move`, { keep: true, lastMove });
+  if (live) { track.live = curFen; if (track.refFen) track.refFen = curFen; }
+}
+
 // Show a position that came from a picture straight on the board and start analysing it.
 // If it cannot be a real position, open the editor on it instead so it can be fixed.
 function applyScan(out) {
@@ -738,7 +786,7 @@ function applyScan(out) {
   const black = res.bottom === 'black';
   const grid = black ? rotateGrid(res.grid) : res.grid;
   const weak = weakSquares(res, black);
-  const turn = guessTurn(grid);
+  const { turn, known, last } = readTurn(res, grid);
   const castle = homeCastling(grid);
   const select = { label: 'Select board…', run: openCrop };
   if (checkPosition(grid, turn)) {
@@ -754,19 +802,19 @@ function applyScan(out) {
     return;
   }
   const following = follow.mode === 'video' && out.source === 'video';
-  adopt({ grid, flipped: black, turn, castle, weak, src: `scanned from the ${out.source}`, unsure: res.orientationUnsure, verb: following ? 'Following the video' : `Scanned from the ${out.source}`, video: out.source === 'video' });
+  adopt({ grid, flipped: black, turn, known, last, castle, weak, src: `scanned from the ${out.source}`, unsure: res.orientationUnsure, verb: following ? 'Following the video' : `Scanned from the ${out.source}`, video: out.source === 'video' });
 }
 
 // Put a position on the board and say what it is.
-function adopt({ grid, flipped: view, turn, castle, weak, src, unsure, verb, video }) {
+function adopt({ grid, flipped: view, turn, known = true, last = null, castle, weak, src, unsure, verb, video }) {
   history = []; future = [];
   $('turn').value = 'auto';
   flipped = view; // show the board the way the picture showed it
   lastAutoFen = null;
   if (follow.mode !== 'video') stopFollowing();
-  setPosition(fenFrom({ grid, turn, castle }), src, { scanWeak: weak });
+  setPosition(fenFrom({ grid, turn, castle }), src, { scanWeak: weak, lastMove: last });
   if (follow.mode === 'video') { // what the video shows is now what the board shows, this way up
-    Object.assign(track, { live: curFen, liveLast: null, recent: [], black: view, unverified: 0 });
+    Object.assign(track, { live: curFen, liveLast: last, recent: [], black: view, unverified: 0 });
     renderLive();
   }
   const parts = [`${verb} · ${turn === 'w' ? 'White' : 'Black'} to move.`];
@@ -774,6 +822,8 @@ function adopt({ grid, flipped: view, turn, castle, weak, src, unsure, verb, vid
   if (weak.size) parts.push(`${weak.size} uncertain square${weak.size > 1 ? 's' : ''} outlined.`);
   const doubtful = unsure || weak.size > 0;
   const actions = [{ label: 'Edit', run: editCurrent }];
+  const other = turn === 'w' ? 'b' : 'w';
+  if (!known && !checkPosition(grid, other)) actions.unshift({ label: `${other === 'w' ? 'White' : 'Black'}’s move`, run: () => { otherTurn(); hideNote(); } });
   if (unsure) actions.push({ label: 'Wrong way up', run: turnAround });
   if (doubtful && lastShot) actions.push({ label: 'Select board…', run: openCrop });
   if (video && follow.mode !== 'video') actions.push({ label: premium ? 'Follow video' : 'Follow video ★', run: () => { $('auto').checked = true; $('auto').onchange(); } });
@@ -820,7 +870,7 @@ function setFollowState(state) {
 // What the video shows now ("live"), which is not always what the board here shows: the person may be looking back
 // with ←. Thumbnails are compared with `ref`, a thumbnail of the live position; `box` is where the board is in it.
 const track = {
-  live: null, liveLast: null, recent: [], black: null, trust: 0, fresh: false, emptied: false,
+  live: null, liveLast: null, recent: [], black: null, trust: 0, fresh: false, emptied: false, doubt: null,
   ref: null, refFen: null, box: null, size: REGION,
   unverified: 0, timer: null, asked: 0, reading: false, pending: null, moved: 0,
 };
@@ -830,8 +880,13 @@ function resetPicture() { // the board moved in the video, or Follow stopped: th
 }
 function resetTrack() {
   resetPicture();
-  Object.assign(track, { live: null, liveLast: null, recent: [], black: null, reading: false, trust: 0, fresh: false, emptied: false, moved: 0 });
+  Object.assign(track, { live: null, liveLast: null, recent: [], black: null, reading: false, trust: 0, fresh: false, emptied: false, doubt: null, moved: 0 });
 }
+// On how many squares two placements differ.
+const differ = (a, b) => {
+  const x = placementToGrid(a).flat(), y = placementToGrid(b).flat();
+  return x.reduce((n, c, i) => n + (c !== y[i] ? 1 : 0), 0);
+};
 const sameSpot = (a, b) => !!a && !!b && a.split(' ').slice(0, 3).join(' ') === b.split(' ').slice(0, 3).join(' ');
 const liveFen = () => track.live || curFen;
 const atLive = () => !track.live || sameSpot(curFen, track.live);
@@ -867,20 +922,20 @@ function playLive(moves, weak = null) {
 
 // A position that is not a few moves on from the last one (the video cut to another game, or jumped).
 // fresh: a new game (the starting position, or another board): the moves so far are not part of it.
-function jumpLive(fen, weak, fresh = false) {
+function jumpLive(fen, weak, fresh = false, last = null) {
   if (atLive()) {
     if (fresh) history = [];
     else if (curFen) history.push({ fen: curFen, lastMove });
     future = [];
     $('turn').value = 'auto';
     flipped = track.black;
-    setPosition(fen, fresh ? 'video: new game' : 'from the video', { scanWeak: weak && weak.size ? weak : null });
+    setPosition(fen, fresh ? 'video: new game' : 'from the video', { scanWeak: weak && weak.size ? weak : null, lastMove: last });
     track.live = curFen;
   } else {
     track.live = fen;
     renderLive();
   }
-  track.liveLast = null;
+  track.liveLast = last;
   track.recent = [];
 }
 
@@ -1131,7 +1186,15 @@ function followResult(out, d = null) {
   const same = !fresh && fen && ways.find((v) => v.placement === fen.split(' ')[0]);
   if (same) { // the quick look was right (or only a highlight or an arrow changed)
     if (track.unverified) track.trust++;
+    track.doubt = null;
     settle(same);
+    // joined half-way with a guess at whose move it was, and now the picture shows the last move
+    const seen = !track.recent.length && !track.liveLast && atLive() ? readTurn(res, same.grid) : null;
+    if (seen && seen.known) {
+      if (seen.turn !== game.turn()) otherTurn();
+      lastMove = track.liveLast = seen.last;
+      renderBoard();
+    }
     return;
   }
   if (track.unverified) track.trust = 0; // the quick look got something wrong: check it more often again
@@ -1151,6 +1214,7 @@ function followResult(out, d = null) {
     if (!line) continue;
     if (atLive()) flipped = v.black;
     track.black = v.black;
+    track.doubt = null;
     playLive(line.moves, v.weak);
     settle(v);
     return;
@@ -1172,10 +1236,20 @@ function followResult(out, d = null) {
   }
   // not a few moves away: the video jumped, or a misread. Only take it if it is a real position and fairly sure.
   const v = view(res.orientationUnsure ? cur : read);
-  const turn = guessTurn(v.grid);
+  const { turn, last } = readTurn(res, v.grid);
   if (checkPosition(v.grid, turn) || v.weak.size > 3) { followMiss(); return; }
+  // A few squares different and yet no line of moves leads there, or squares the reader is not sure about: most often
+  // a piece caught in the air or a hand over the board. Look twice before believing it. (A new game, or a picture that
+  // is clearly another position, is taken at once.)
+  const odd = !fresh && fen && v.placement !== START_PLACEMENT && (v.weak.size > 0 || differ(v.placement, fen.split(' ')[0]) <= 4);
+  if (odd && track.doubt !== v.placement) {
+    track.doubt = v.placement;
+    askFrame();
+    return;
+  }
+  track.doubt = null;
   track.black = v.black;
-  jumpLive(fenFrom({ grid: v.grid, turn, castle: homeCastling(v.grid) }), v.weak, fresh || v.placement === START_PLACEMENT);
+  jumpLive(fenFrom({ grid: v.grid, turn, castle: homeCastling(v.grid) }), v.weak, fresh || v.placement === START_PLACEMENT, last);
   settle(v);
 }
 

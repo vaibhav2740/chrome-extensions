@@ -66,6 +66,42 @@ check("a data URL becomes an image Blob", (() => { const b = sf.dataUrlToBlob("d
 check("square names <-> grid positions", bv.squareName(0, 0) === "a8" && bv.squareName(7, 7) === "h1" && bv.squarePos("e4").join() === "4,4");
 
 // ---------------- 3. client: worker, fallback, idle ----------------
+console.log("2b. the last move, from the coloured squares (lastmove.js)");
+{
+  const { couldMove, lastMoveIn } = await import("../scanner/lastmove.js");
+  const S = 40, W = 8 * S + 20;
+  const at = (n) => [8 - +n[1], n.charCodeAt(0) - 97];
+  // a flat board 10 px into the picture, with a blob for every piece; marks: { e4: [r, g, b] }
+  const paint = (placement, marks, black = false) => {
+    const g = core.placementToGrid(placement), data = new Uint8ClampedArray(W * W * 4).fill(255);
+    for (let y = 0; y < 8 * S; y++) for (let x = 0; x < 8 * S; x++) {
+      let r = Math.floor(y / S), c = Math.floor(x / S);
+      if (black) { r = 7 - r; c = 7 - c; }
+      const name = "abcdefgh"[c] + (8 - r), u = (x % S) / S - 0.5, v = (y % S) / S - 0.5;
+      let col = marks[name] || ((r + c) % 2 ? [181, 136, 99] : [240, 217, 181]);
+      if (g[r][c] && u * u + v * v < 0.1) col = g[r][c] === g[r][c].toUpperCase() ? [250, 250, 250] : [30, 30, 30];
+      const o = ((y + 10) * W + x + 10) * 4;
+      for (let k = 0; k < 3; k++) data[o + k] = col[k] + ((x * 7 + y * 13) % 5) - 2;
+    }
+    return [{ width: W, height: W, data }, [10, 10, 10 + 8 * S, 10 + 8 * S], g, black];
+  };
+  const YL = [205, 210, 106], YD = [170, 162, 58], RED = [235, 97, 80];
+  const P = "r1bqkbnr/pppp1ppp/2n5/4p3/2B1P3/5N2/PPPP1PPP/RNBQK2R";
+  const name = (m) => m && "abcdefgh"[m.from[1]] + (8 - m.from[0]) + "abcdefgh"[m.to[1]] + (8 - m.to[0]) + (m.white ? " w" : " b");
+  check("two coloured squares: who moved, from where to where", name(lastMoveIn(...paint(P, { f1: YL, c4: YL }))) === "f1c4 w");
+  check("the same with Black at the bottom", name(lastMoveIn(...paint(P, { b8: YD, c6: YL }, true))) === "b8c6 b");
+  check("no colours: nothing is claimed", lastMoveIn(...paint(P, {})) === null);
+  check("red marks drawn by a presenter do not count", lastMoveIn(...paint(P, { f1: RED, c4: RED })) === null);
+  check("red marks next to a real last move do not hide it", name(lastMoveIn(...paint(P, { f1: YL, c4: YL, e5: RED, d5: RED }))) === "f1c4 w");
+  check("two squares no piece could have moved between: nothing", lastMoveIn(...paint(P, { a3: YL, c4: YL })) === null);
+  check("two possible moves at once: nothing", lastMoveIn(...paint(P, { f1: YL, c4: YL, g1: YD, f3: YL })) === null);
+  const grid = (p) => core.placementToGrid(p);
+  const can = (p, a, b) => couldMove(grid(p), at(a), at(b));
+  check("pawns move forward, two from home, and take sideways", can("8/8/8/8/4P3/8/8/8", "e2", "e4") && can("8/8/8/8/4P3/8/8/8", "e3", "e4") && can("8/8/8/8/4P3/8/8/8", "d3", "e4") && !can("8/8/8/8/4P3/8/8/8", "e5", "e4") && !can("8/8/8/4P3/8/8/8/8", "e3", "e5") && can("8/8/8/4p3/8/8/8/8", "e7", "e5"));
+  check("nothing jumps over a piece except a knight", !can("8/8/8/8/8/8/4P3/3QKB2", "e2", "d1") && !can("3R4/8/3p4/8/8/8/8/8", "d1", "d8") && can("8/8/5N2/4PP2/8/8/8/8", "g4", "f6"));
+  check("castling and a new queen count", can("8/8/8/8/8/8/8/5RK1", "e1", "g1") && can("Q7/8/8/8/8/8/8/8", "a7", "a8") && !can("8/8/8/8/8/8/8/6K1", "d1", "g1"));
+}
+
 console.log("3. scanner client");
 const okResult = { placement: "8/8/8/8/8/8/8/8" };
 const mkWorker = (opts = {}) => {
@@ -227,16 +263,21 @@ const scanMsg = FakeWorker.scan.sent.at(-1);
 check("the whole picture goes to the reader (no box)", scanMsg.type === "scan" && scanMsg.crop === null && scanMsg.blob.type === "image/png");
 check("the position is analysed straight away: no confirmation step", fenNow().startsWith(ITALIAN + " w") && /scanned from the screen/.test($("status").textContent) && !w.document.body.classList.contains("editing") && !w.document.body.classList.contains("cropping"));
 check("the engine was asked to analyse it", FakeWorker.engine.sent.some((m) => String(m).startsWith("position fen " + ITALIAN)));
-check("a calm note says what happened, with Edit", !$("scanNote").hidden && !$("scanNote").classList.contains("warn") && /Scanned from the screen · White to move/.test($("noteText").textContent) && noteActions().join() === "Edit", $("noteText").textContent);
+check("a calm note says what happened, with Edit", !$("scanNote").hidden && !$("scanNote").classList.contains("warn") && /Scanned from the screen · White to move/.test($("noteText").textContent) && noteActions().join() === "Black’s move,Edit", $("noteText").textContent + noteActions().join());
+[...$("noteActions").querySelectorAll("button")][0].click();
+check("a guessed side to move can be corrected with one click", fenNow().startsWith(ITALIAN + " b") && $("scanNote").hidden, fenNow());
+nextResult = () => result({ moved: { from: [7, 5], to: [4, 2], white: true } });
+await screenSnapshot({ shift: true });
+check("when the picture shows the last move (Bc4), it is the other side's turn, the move is marked, and nothing is asked", fenNow().startsWith(ITALIAN + " b") && noteActions().join() === "Edit" && [...boardEl.querySelectorAll(".sq.last")].map((d) => d.dataset.sq).sort().join() === "c4,f1", fenNow() + noteActions().join());
 check("no outlines when the reader is sure", weakNow() === "");
 check("the board shows the pieces", pieceAt("e1") === "White king" && pieceAt("a8") === "Black rook" && pieceAt("e4") === "White pawn");
 check("button label followed the stages and is back to normal", idle() && $("snapLabel").textContent === "Snapshot");
 
 console.log("4b. shift+click, cancel, progress");
 await resetBoard();
-const askedBefore = asks().length;
+const askedBefore = asks().length, capsBefore = caps().length;
 await screenSnapshot({ shift: true });
-check("Shift+click skips the page and reads the screen", asks().length === askedBefore && caps().length === 2);
+check("Shift+click skips the page and reads the screen", asks().length === askedBefore && caps().length === capsBefore + 1);
 await resetBoard();
 nextResult = () => "hang";
 $("snap").dispatchEvent(new w.MouseEvent("click", { bubbles: true, shiftKey: true }));
@@ -255,7 +296,7 @@ await resetBoard();
 nextResult = () => result({ squareConfidence: Array.from({ length: 64 }, (_, i) => (i === 3 || i === 10 ? 0.4 : 0.99)) });
 await screenSnapshot({ shift: true });
 check("uncertain squares are outlined on the board itself (white at the bottom: d8, c7)", weakNow() === "c7,d8", weakNow());
-check("the note warns and offers Edit and Select board", $("scanNote").classList.contains("warn") && /2 uncertain squares outlined/.test($("noteText").textContent) && noteActions().join() === "Edit,Select board…", noteActions().join());
+check("the note warns and offers Edit and Select board", $("scanNote").classList.contains("warn") && /2 uncertain squares outlined/.test($("noteText").textContent) && noteActions().join() === "Black’s move,Edit,Select board…", noteActions().join());
 await resetBoard();
 nextResult = () => result({ bottom: "black", grid: core.rotateGrid(cannedGrid), squareConfidence: Array.from({ length: 64 }, (_, i) => (i === 3 || i === 10 ? 0.4 : 0.99)) });
 await screenSnapshot({ shift: true });
