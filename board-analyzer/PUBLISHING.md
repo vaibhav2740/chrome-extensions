@@ -69,10 +69,10 @@ next check. For testing features without a key, the settings page of an **unpack
 
 One-time developer registration fee: **$5** (done). Edge Add-ons is free to publish on.
 
-**Package:** `npm test` (every suite must pass), then `npm run pack` → `../pawnshot-2.2.0.zip` (~35 MB). Upload it to
-replace the draft. New since 2.1.0: the eval bar on its own beside a video, a fair-play lock that leaves bot games and
-finished games alone, an engine that restarts itself, side to move read from the last-move highlight, and a calmer
-panel.
+**Package:** `npm test` (every suite must pass), then `npm run pack` → `../pawnshot-2.3.0.zip` (~35 MB). Upload it to
+replace the draft. New since 2.2.0: whose move it is from the first look (last-move colours, the players' clocks), Follow
+plays moves sooner and no longer says it is behind when it is not, and eval bar and panel follow Apple's guide for
+system experiences.
 
 **Store listing:**
 
@@ -220,7 +220,15 @@ These can only be checked in a real browser, which I don't drive for you:
   as the board, and stay there in theatre mode, full screen and while scrolling. Leave it for a few minutes and compare
   its number with the full panel (double-click the bar). Drag it away and back to the board's edge: it should dock.
 - **Whose move**: Snapshot in the middle of a video game. "White to move" / "Black to move" under the best move should be
-  right; an amber "?" means Pawnshot is guessing.
+  right; an amber "?" means Pawnshot is guessing. Try a stream with chess.com clocks (right at once, no "?") and a
+  broadcast whose clocks look the same (keep it playing: the "?" should go within about five seconds, and the side should
+  be the one whose clock runs). If a clock is read wrong, send me a screenshot with the board and both clocks.
+- **Never behind**: Follow a video from its start without touching the panel. The strip under the board should not say
+  "Behind the video" at any time; moves should show within a fraction of a second, with a webcam or chat beside the board
+  as well.
+- **The look**: rest the pointer on the eval bar in all its states (following, "No board on screen", paused). The details
+  should read in the same order as the bar, nothing should be cut off with a long move such as exd8=Q+, and a new number
+  should roll in once without flicker. Then switch on "Reduce motion" in the system settings: nothing should roll.
 - **Commentary video with a webcam** (the case that used to go wrong): turn Follow on at the starting position. A
   green outline should flash exactly around the board in the video, the button should say "Following", and the panel
   should show the starting position.

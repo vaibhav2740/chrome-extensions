@@ -10,6 +10,7 @@ SNAPSHOT ANY BOARD, UNLIMITED
 Press Snapshot and Pawnshot reads the position from wherever it is:
 • videos: straight from the video picture, no screenshot needed
 • chess.com and lichess analysis boards: exact, including whose move it is and castling
+• whose move it is in a video: read from the last move's colours or the players' clocks when they are visible
 • any page, book, PDF or picture: from a screenshot, a file, or paste (Ctrl+V)
 
 PRIVATE: IT ALL RUNS ON YOUR COMPUTER
