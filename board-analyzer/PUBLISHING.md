@@ -59,7 +59,7 @@ Good to know about Gumroad keys:
 - Never put a real key in the repo, the listing, a screenshot or a public post. For the store's reviewers, make a
   separate key (section 3, Test instructions).
 
-How it works for a buyer: ★ Premium in the panel → settings page → **Get Premium** (opens the Gumroad page) → the key
+How it works for a buyer: ••• → ★ Premium in the panel → settings page → **Get Premium** (opens the Gumroad page) → the key
 arrives by email → paste it → Chrome asks once for permission to talk to api.gumroad.com → Premium is on. The key is
 re-checked about weekly; offline use keeps working for 30 days. A refunded or disabled key turns Premium off at the
 next check. For testing features without a key, the settings page of an **unpacked** copy has a
@@ -69,10 +69,10 @@ next check. For testing features without a key, the settings page of an **unpack
 
 One-time developer registration fee: **$5** (done). Edge Add-ons is free to publish on.
 
-**Package:** `npm test` (every suite must pass), then `npm run pack` → `../pawnshot-2.1.0.zip` (~35 MB). Upload it to
-replace the draft: 2.0.1 dropped the unused Lemon Squeezy permission and got the store-style icon; 2.1.0 finds the
-board in a video by its grid (webcams and filmed boards no longer get into the read), copes with broadcasts that cut
-away from the board, and adds the Follow strip and the move list.
+**Package:** `npm test` (every suite must pass), then `npm run pack` → `../pawnshot-2.2.0.zip` (~35 MB). Upload it to
+replace the draft. New since 2.1.0: the eval bar on its own beside a video, a fair-play lock that leaves bot games and
+finished games alone, an engine that restarts itself, side to move read from the last-move highlight, and a calmer
+panel.
 
 **Store listing:**
 
@@ -102,7 +102,7 @@ away from the board, and adds the Follow strip and the move list.
 No account is needed. Click the toolbar icon on any page to open the panel.
 Free features: Snapshot on a chess video or picture, the analysis board, chess.com / lichess boards.
 Premium (unlimited Follow on a video, depth 30, 5 lines, more board colours) is unlocked with a Gumroad licence key:
-panel gear icon -> settings page -> "Plan" -> paste the key -> Activate. Chrome then asks once for permission
+panel "..." (More) -> gear icon -> settings page -> "Plan" -> paste the key -> Activate. Chrome then asks once for permission
 to contact api.gumroad.com, which checks the key.
 Test key: <a separate key made for the reviewers, not your own>
 Fair play: the panel locks itself on a chess.com or lichess game in progress against another person ("Game in progress"); that is intended.
@@ -158,7 +158,7 @@ exact size and adds a caption band over Chrome's tab bar:
 | 2 | A page or picture with a board (an article, a puzzle image, a paused video), panel just after Snapshot with the lines showing | `python3 scripts/store-shot.py 2-snapshot "Scan any board: videos, screenshots, pictures"` |
 | 3 | Only the eval bar, docked beside the board in the playing video | `python3 scripts/store-shot.py 3-bar "Just the eval bar, beside any stream"` |
 | 4 | A lichess or chess.com game against a person, in progress, with the panel showing "Game in progress" | `python3 scripts/store-shot.py 4-fairplay "Fair play: off during live games"` |
-| 5 | The settings page (gear icon), Free vs Premium | `python3 scripts/store-shot.py 5-plans "Free to use. Pay once for unlimited Follow"` |
+| 5 | The settings page (••• → gear), Free vs Premium | `python3 scripts/store-shot.py 5-plans "Free to use. Pay once for unlimited Follow"` |
 
 Which video: someone else's channel and face in your advert can get the listing reported. The clean way is your own:
 open a famous game on lichess, step through it with → while recording the screen (Cmd+Shift+5), with a few quick
@@ -171,7 +171,7 @@ clicks shown) to `store/demo.mov`; Cmd+Shift+5 works too. A running order:
 2. Snapshot: the position and the best move appear (5–10 s).
 3. Follow on: moves arrive with the video, including a quick run (10–35 s).
 4. ← to look back, → to catch up; shrink it to the eval bar (35–45 s).
-5. A chess.com game vs a bot: "Game in progress" (45–55 s).
+5. A chess.com game against a person: "Game in progress" (45–55 s). A bot game does not lock.
 
 ## 6. How Pawnshot competes, and after publishing
 
@@ -216,17 +216,22 @@ These can only be checked in a real browser, which I don't drive for you:
 - **Follow video, blitz and bullet**: a streamer's screen with a big board, for a few minutes. Count missed or wrong
   moves. A wrong move should fix itself within a few seconds (the reader double-checks in quiet moments). Note
   whether the laptop gets hot. Send me what goes wrong, with the time in the video.
+- **The eval bar**: press the bar button in the header on a playing video. The bar should stand beside the board, as tall
+  as the board, and stay there in theatre mode, full screen and while scrolling. Leave it for a few minutes and compare
+  its number with the full panel (double-click the bar). Drag it away and back to the board's edge: it should dock.
+- **Whose move**: Snapshot in the middle of a video game. "White to move" / "Black to move" under the best move should be
+  right; an amber "?" means Pawnshot is guessing.
 - **Commentary video with a webcam** (the case that used to go wrong): turn Follow on at the starting position. A
-  green outline should flash exactly around the board in the video, the strip should say "Live", and the panel
+  green outline should flash exactly around the board in the video, the button should say "Following", and the panel
   should show the starting position.
 - **Broadcast with a filmed board and a small diagram**: a tournament stream. Follow should outline the drawn
   diagram, not the real board. When the stream cuts to the players the strip should say "No board on screen" and the
-  position should stay; when the diagram is back it should say "Live" again and fill in the moves. With two diagrams
+  position should stay; when the diagram is back the strip should go away and the moves should fill in. With two diagrams
   on screen, **Next board** should switch between them. If a diagram is never found, send me a screenshot of it
   (that board style needs adding to the tests); meanwhile Snapshot → **Select board** still works.
 - **Move list**: click a move in the list while the video goes on: the strip should count "N moves behind" and
   **Catch up** should return to the video's position.
-- **Free minutes**: on the free plan, Follow a video and check that the plan line counts down and that Follow stops
+- **Free minutes**: on the free plan, Follow a video and check that the plan line (in •••) counts down and that Follow stops
   with the Premium sheet when the 10 minutes are used.
 - **Licence**: one real (100%-discounted) purchase, activate, remove, activate again.
 - **Low-end check**: if you have an old laptop or Chromebook, open the panel on a playing video with Basic style and
