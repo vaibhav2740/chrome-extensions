@@ -1218,7 +1218,9 @@ function watchBoard(board, gridless = false) {
   parent.postMessage({ type: 'followStart', board, mark: true }, '*');
 }
 
+let followRun = 0; // Follow switched off and on again: an answer to the earlier start must not touch the new one
 async function startVideoFollow() {
+  const run = ++followRun;
   follow.mode = 'video'; // first, so reading the first position does not switch Follow off again
   Object.assign(follow, { fails: 0, others: [], pick: 0, gridless: false, board: null });
   resetTrack();
@@ -1234,6 +1236,7 @@ async function startVideoFollow() {
     videoBoard = null;
     setBusy(true, 'Finding the board…');
     const out = await readVideo();
+    if (run !== followRun) return;
     setBusy(false);
     if (!$('auto').checked || follow.mode !== 'video') return;
     if (out && out.kind === 'cancelled') { stopFollowing(); return; }
