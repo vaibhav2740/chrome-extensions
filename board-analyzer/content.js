@@ -495,8 +495,10 @@
   const frame = document.createElement('iframe');
   frame.src = chrome.runtime.getURL('panel.html');
   frame.title = 'Pawnshot';
-  // color-scheme must match the panel document's, otherwise the browser paints the frame opaque and kills the glass.
-  frame.style.cssText = 'width:100%;height:600px;border:0;display:block;background:transparent;color-scheme:normal;';
+  // color-scheme must be the panel document's (panel.html, panel.css), said outright: when the two differ the browser
+  // paints the frame solid white, and the panel's white text and buttons vanish. `normal` is not enough: it means "the
+  // page's", which is dark on sites like X.
+  frame.style.cssText = 'width:100%;height:600px;border:0;display:block;background:transparent;color-scheme:only light;';
   frame.setAttribute('allowtransparency', 'true');
   frame.allow = 'clipboard-write'; // lets the panel's "Copy FEN" use the async clipboard from inside a cross-origin frame
   const shadow = host.attachShadow({ mode: 'open' });

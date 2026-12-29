@@ -1,7 +1,20 @@
 // Follow on chess.com and lichess: reading the page's board (content.js) and keeping step with it (panel.js).
 import { Chess } from "../lib/chess.js";
-import { bootHost, bootPanel, checker, sleep } from "./harness.mjs";
+import fs from "node:fs";
+import { ROOT, bootHost, bootPanel, checker, sleep } from "./harness.mjs";
 const { check, done } = checker();
+
+console.log("0. the panel stays see-through on a dark site");
+{
+  // X says it is dark. A frame whose colour scheme differs from its document's is painted solid white by the browser,
+  // and `normal` (or none) takes the page's: both sides must name the same one.
+  const H = bootHost({ url: "https://x.com/home", html: '<meta name="color-scheme" content="dark"><style>:root{color-scheme:dark}</style><video></video>' });
+  const frame = /color-scheme:\s*([^;]+)/.exec(H.frame.getAttribute("style"))?.[1].trim();
+  const css = /html\s*\{[^}]*color-scheme:\s*([^;}]+)/.exec(fs.readFileSync(`${ROOT}/panel.css`, "utf8"))?.[1].trim();
+  const meta = /<meta name="color-scheme" content="([^"]+)"/.exec(fs.readFileSync(`${ROOT}/panel.html`, "utf8"))?.[1];
+  check("the frame and the panel name the same colour scheme, whatever the page says", frame === "only light" && css === frame && meta === frame, `${frame} | ${css} | ${meta}`);
+  H.w.close();
+}
 
 console.log("1. reading the page's board");
 {

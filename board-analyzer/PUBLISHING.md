@@ -69,10 +69,10 @@ next check. For testing features without a key, the settings page of an **unpack
 
 One-time developer registration fee: **$5** (done). Edge Add-ons is free to publish on.
 
-**Package:** `npm test` (every suite must pass), then `npm run pack` → `../pawnshot-2.3.0.zip` (~35 MB). Upload it to
+**Package:** `npm test` (every suite must pass), then `npm run pack` → `../pawnshot-2.3.1.zip` (~35 MB). Upload it to
 replace the draft. New since 2.2.0: whose move it is from the first look (last-move colours, the players' clocks), Follow
 plays moves sooner and no longer says it is behind when it is not, and eval bar and panel follow Apple's guide for
-system experiences.
+system experiences. 2.3.1: the panel no longer turns white on dark sites such as X.
 
 **Store listing:**
 
@@ -226,6 +226,8 @@ These can only be checked in a real browser, which I don't drive for you:
 - **Never behind**: Follow a video from its start without touching the panel. The strip under the board should not say
   "Behind the video" at any time; moves should show within a fraction of a second, with a webcam or chat beside the board
   as well.
+- **Dark sites**: open the panel on x.com (dark mode) and on YouTube in dark and light theme. The panel must be dark glass
+  with readable text and a visible Snapshot button on all of them, never white.
 - **The look**: rest the pointer on the eval bar in all its states (following, "No board on screen", paused). The details
   should read in the same order as the bar, nothing should be cut off with a long move such as exd8=Q+, and a new number
   should roll in once without flicker. Then switch on "Reduce motion" in the system settings: nothing should roll.

@@ -2,7 +2,8 @@
 * { box-sizing: border-box; }
 [hidden] { display: none !important; }
 
-html { background: transparent; }
+/* the same as on the frame in content.js, or the browser paints it solid white */
+html { background: transparent; color-scheme: only light; }
 :root { --sq-light: #f0d9b5; --sq-dark: #b58863; }
 
 body {

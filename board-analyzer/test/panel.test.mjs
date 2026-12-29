@@ -348,7 +348,7 @@ Object.defineProperty(frame, "contentWindow", { value: {}, configurable: true })
 const bar = host.shadowRoot.firstElementChild;
 check("glass shell mounted with the panel iframe", !!host && frame && frame.src === "chrome-extension://abc/panel.html");
 check("shell is rounded (32px) and uses the lighter 20px blur (jsdom can't parse backdrop-filter, so check the source)", host.style.borderRadius === "32px" && /blur\(20px\) saturate\(160%\)/.test(code) && !/blur\(30px\)/.test(code));
-check("iframe stays transparent (color-scheme matched)", /color-scheme:\s*normal/.test(frame.style.cssText) && /background:\s*transparent/.test(frame.style.cssText));
+check("iframe stays transparent (color-scheme matched)", /color-scheme:\s*only light/.test(frame.style.cssText) && /background:\s*transparent/.test(frame.style.cssText));
 check("the shell is isolated from the page's CSS: built inside a shadow root, nothing in the page's own tree", !!host.shadowRoot && host.children.length === 0 && host.shadowRoot.children.length === 2 && /all:initial;display:block/.test(code));
 check("the logo carries its own margin reset, so a page rule like `img { margin-bottom: 12px }` cannot lift it off the centre line", /margin: ?0(px)?; ?padding: ?0(px)?; ?border: ?0(px)?/.test(bar.querySelector("img").style.cssText));
 check("header shows the new icon + title", bar.querySelector("img").src.endsWith("icons/48.png") && /Pawnshot/.test(bar.textContent));
