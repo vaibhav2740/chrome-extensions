@@ -78,12 +78,13 @@ demo pages to photograph, double-click files for every shot, and `fields.html`: 
 **From January 2027** Google changes the Privacy tab (an "I do not collect any user data" choice, an "Other user data"
 type, and a privacy policy for everyone). Read any new question there before answering.
 
-**Package:** `npm test` (every suite must pass), then `npm run pack` → `../pawnshot-2.3.4.zip` (~35 MB). Upload it to
+**Package:** `npm test` (every suite must pass), then `npm run pack` → `../pawnshot-2.4.0.zip` (~35 MB). Upload it to
 replace the draft. New since 2.2.0: whose move it is from the first look (last-move colours, the players' clocks), Follow
 plays moves sooner and no longer says it is behind when it is not, and eval bar and panel follow Apple's guide for
 system experiences. 2.3.1: the panel no longer turns white on dark sites such as X. 2.3.2: a finished rated puzzle
 on chess.com can be analysed. 2.3.3: the engine runs on lichess's puzzle, game and analysis
-pages too (they isolate themselves, and Chrome refused the engine there). 2.3.4: new icon.
+pages too (they isolate themselves, and Chrome refused the engine there). 2.3.4: new icon. 2.4.0: premoves and
+pieces held ready are not taken for moves, so the other side's move no longer waits for them.
 
 **Store listing:**
 
@@ -227,6 +228,10 @@ These can only be checked in a real browser, which I don't drive for you:
 - **Follow video, blitz and bullet**: a streamer's screen with a big board, for a few minutes. Count missed or wrong
   moves. A wrong move should fix itself within a few seconds (the reader double-checks in quiet moments). Note
   whether the laptop gets hot. Send me what goes wrong, with the time in the video.
+- **Premoves and held pieces**: a bullet or blitz stream on chess.com. When the streamer premoves, the pieces on the
+  panel should stay where they really are, with a red arrow for the premove and "premove …, not played yet" in the strip;
+  the arrow goes when it is played or cancelled. When the streamer holds a piece ready and the opponent moves, that move
+  should show at once, not when the piece is put down. A miss: send me a screenshot of the stream with the panel.
 - **The eval bar**: press the bar button in the header on a playing video. The bar should stand beside the board, as tall
   as the board, and stay there in theatre mode, full screen and while scrolling. Leave it for a few minutes and compare
   its number with the full panel (double-click the bar). Drag it away and back to the board's edge: it should dock.
