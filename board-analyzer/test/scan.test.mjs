@@ -68,7 +68,8 @@ check("square names <-> grid positions", bv.squareName(0, 0) === "a8" && bv.squa
 // ---------------- 3. client: worker, fallback, idle ----------------
 console.log("2b. the last move, from the coloured squares (lastmove.js)");
 {
-  const { couldMove, lastMoveIn } = await import("../scanner/lastmove.js");
+  const { couldMove, colouredSquares, lastMoveFrom } = await import("../scanner/lastmove.js");
+  const lastMoveIn = (img, box, grid, black) => lastMoveFrom(colouredSquares(img, box, black), grid);
   const S = 40, W = 8 * S + 20;
   const at = (n) => [8 - +n[1], n.charCodeAt(0) - 97];
   // a flat board 10 px into the picture, with a blob for every piece; marks: { e4: [r, g, b] }

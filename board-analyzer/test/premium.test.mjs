@@ -538,17 +538,22 @@ console.log("3f. Follow a broadcast: the board comes and goes");
   $("undo").click();
   check("...so ← does not step into the other game", fenNow().startsWith(AFTER_E5));
 
-  // a read that is a few squares off and that no moves lead to: most often a piece caught in the air
+  // a read with a piece gone and no moves that lead to it: it is in the player's hand, for as long as they think
   {
     const fen0 = fenNow(), grabs = count("followGrab");
     const odd = AFTER_E5.replace("RNBQKBNR", "RNBQKB1R"); // the knight on g1 is missing
     await sharp(odd, seen(odd), { seed: 31 });
-    check("a piece that vanished is not believed at once: a second look is asked for", fenNow() === fen0 && count("followGrab") === grabs + 1, fenNow());
+    check("a piece that vanished is in someone's hand: the position stays, and nothing more is asked", fenNow() === fen0 && count("followGrab") === grabs, fenNow());
     await sharp(AFTER_E5, seen(AFTER_E5), { seed: 32 });
     check("and when it is back, nothing has happened", fenNow() === fen0 && T.doubt === null);
     await sharp(odd, seen(odd), { seed: 33 });
+    await sharp(odd, seen(odd), { seed: 33 });
+    check("seen again, it still is", fenNow() === fen0, fenNow());
+    T.heldAt -= 31000; // half a minute later
+    await sharp(odd, seen(odd), { seed: 33 });
+    check("gone for half a minute: a second look is asked for", fenNow() === fen0 && T.doubt === odd, fenNow());
     await sharp(odd, seen(odd, { moved: { from: [6, 4], to: [4, 4], white: true } }), { seed: 34 });
-    check("seen twice it is taken, with the side to move from the last-move squares", fenNow().startsWith(odd + " b") && [...w.document.querySelectorAll("#board .sq.last")].map((e) => e.dataset.sq).sort().join() === "e2,e4", fenNow());
+    check("and then it is taken, with the side to move from the last-move squares", fenNow().startsWith(odd + " b") && [...w.document.querySelectorAll("#board .sq.last")].map((e) => e.dataset.sq).sort().join() === "e2,e4", fenNow());
     await sharp(odd, seen(odd), { seed: 35 });
     const other = "r2q1rk1/pp2bppp/2n1pn2/3p4/3P4/2NBPN2/PP3PPP/R2Q1RK1";
     const g1 = count("followGrab");

@@ -48,6 +48,8 @@ export function loadSet(file, theme = null) {
 export function rand(seed) { let s = seed >>> 0 || 1; return () => { s ^= s << 13; s >>>= 0; s ^= s >> 17; s ^= s << 5; s >>>= 0; return s / 4294967296; }; }
 
 // placement -> RGB thumbnail (REGION x REGION), as the page would send it.
+// red: squares in the red chess.com gives a premove. held: { from, at: [file, rank] } the piece of `from` is in the
+// hand, drawn around that point (in squares from a1's corner: [4.5, 3.5] is the middle of e4). px: another picture size.
 // The board's real place in the thumbnail, and the box a board finder might report: shift [dx, dy] in squares,
 // zoom > 1 = a little too big. A real board finder is only right to a few pixels.
 export const MARGIN = 0.06;
@@ -56,11 +58,13 @@ export function guessBox({ shift = [0, 0], zoom = 1 } = {}) {
   const w = TRUE_BOX.w * zoom, cell = TRUE_BOX.w / 8;
   return { x: TRUE_BOX.x + TRUE_BOX.w / 2 - w / 2 + shift[0] * cell, y: TRUE_BOX.y + TRUE_BOX.h / 2 - w / 2 + shift[1] * cell, w, h: w };
 }
-export function frame(set, placement, { black = false, highlight = [], arrows = [], cursor = null, blur = false, noise = 3, seed = 7, hlAlpha = 0.45 } = {}) {
+export function frame(set, placement, { black = false, highlight = [], arrows = [], cursor = null, blur = false, noise = 3, seed = 7, hlAlpha = 0.45, red = [], held = null, px: T = REGION } = {}) {
   const { S } = set, N = S * 8, img = new Float32Array(N * N * 3);
   const cells = expand(placement);
   const names = (sq) => (8 - +sq[1]) * 8 + (sq.charCodeAt(0) - 97); // white-view index
-  const hl = new Set(highlight.map(names));
+  const hl = new Set(highlight.map(names)), rd = new Set(red.map(names));
+  const inHand = held ? cells[names(held.from)] : null;
+  if (held) cells[names(held.from)] = ".";
   for (let i = 0; i < 64; i++) {
     const w = black ? 63 - i : i; // drawn square i shows board square w
     const bg = set.light(i) ? set.emptyL : set.emptyD;
@@ -70,6 +74,7 @@ export function frame(set, placement, { black = false, highlight = [], arrows = 
       const p = (y * S + x) * 3, o = ((r * S + y) * N + c * S + x) * 3;
       let px = [bg[p], bg[p + 1], bg[p + 2]];
       if (hl.has(w)) px = [px[0] * (1 - hlAlpha) + 255 * hlAlpha, px[1] * (1 - hlAlpha) + 235 * hlAlpha, px[2] * (1 - hlAlpha) + 60 * hlAlpha];
+      if (rd.has(w)) px = [px[0] * 0.55 + 244 * 0.45, px[1] * 0.55 + 42 * 0.45, px[2] * 0.55 + 50 * 0.45];
       if (sp && sp.mask[y * S + x]) px = [sp.t[p], sp.t[p + 1], sp.t[p + 2]];
       img[o] = px[0]; img[o + 1] = px[1]; img[o + 2] = px[2];
     }
@@ -84,6 +89,15 @@ export function frame(set, placement, { black = false, highlight = [], arrows = 
       }
     }
   }
+  if (inHand) {
+    const [f, r] = held.at, sp = set.sprites[inHand];
+    const x0 = Math.round(((black ? 8 - f : f) - 0.5) * S), y0 = Math.round(((black ? r : 8 - r) - 0.5) * S);
+    for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) {
+      if (!sp.mask[y * S + x] || x0 + x < 0 || y0 + y < 0 || x0 + x >= N || y0 + y >= N) continue;
+      const o = ((y0 + y) * N + x0 + x) * 3, p = (y * S + x) * 3;
+      for (let k = 0; k < 3; k++) img[o + k] = sp.t[p + k];
+    }
+  }
   if (cursor) { // an arrow-shaped mouse pointer, tip at the given square's middle
     const [cx, cy] = centre(cursor), h = S * 0.45;
     for (let y = 0; y < h; y++) for (let x = 0; x <= y * 0.6; x++) {
@@ -93,7 +107,7 @@ export function frame(set, placement, { black = false, highlight = [], arrows = 
   }
   // the thumbnail the page sends: the board plus a 6% margin of page around it, shrunk with a box filter like the
   // browser's smooth downscale; then video blur and noise
-  const T = REGION; let out = new Float32Array(T * T * 3);
+  let out = new Float32Array(T * T * 3);
   for (let y = 0; y < T; y++) for (let x = 0; x < T; x++) for (let ch = 0; ch < 3; ch++) {
     let s = 0;
     for (let dy = 0; dy < 4; dy++) for (let dx = 0; dx < 4; dx++) {
@@ -105,10 +119,10 @@ export function frame(set, placement, { black = false, highlight = [], arrows = 
   }
   if (blur) {
     const b = new Float32Array(out.length);
-    for (let y = 0; y < REGION; y++) for (let x = 0; x < REGION; x++) for (let ch = 0; ch < 3; ch++) {
+    for (let y = 0; y < T; y++) for (let x = 0; x < T; x++) for (let ch = 0; ch < 3; ch++) {
       let s = 0, n = 0;
-      for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) { const yy = y + dy, xx = x + dx; if (yy < 0 || xx < 0 || yy >= REGION || xx >= REGION) continue; s += out[(yy * REGION + xx) * 3 + ch]; n++; }
-      b[(y * REGION + x) * 3 + ch] = s / n;
+      for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) { const yy = y + dy, xx = x + dx; if (yy < 0 || xx < 0 || yy >= T || xx >= T) continue; s += out[(yy * T + xx) * 3 + ch]; n++; }
+      b[(y * T + x) * 3 + ch] = s / n;
     }
     out = b;
   }

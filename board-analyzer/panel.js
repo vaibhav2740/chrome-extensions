@@ -5,8 +5,9 @@ import { createCropSheet } from './crop-ui.js';
 import { createScanFlow } from './scan-flow.js';
 import { createEngineClient } from './engine-client.js';
 import { chesscomUrl, copyText, lichessUrl, openExternal } from './links.js';
-import { findLine, fmtScore, normalizeFen, pvToSan, scoreClass } from './notation.js';
-import { REGION, alignBoard, fastMove, keepHidden } from './video-track.js';
+import { findLine, fmtScore, nameMoves, normalizeFen, pvToSan, scoreClass } from './notation.js';
+import { explain, indexOf, takeBack } from './premove.js';
+import { REGION, alignBoard, expandPlacement, fastMove, keepHidden } from './video-track.js';
 import {
   effectiveGlass, loadCompact, loadDepth, loadGlassMode, loadLines, loadMore, loadTheme, onSettingsChange,
   saveCompact, saveDepth, saveLines, saveMore, weakDevice,
@@ -327,6 +328,10 @@ function arrow(uci, color, width, opacity) {
   </g>`;
 }
 
+// Moves made ahead of time in the video, or in the picture just read: red, like the squares they come from.
+const premoveArrows = () => (atLive() && follow.mode === 'video' ? track.premoves : shotPremove && shotPremove.fen === curFen ? [shotPremove] : [])
+  .map((m) => arrow(m.from + m.to, '#e5484d', 0.12, 0.55)).join('');
+
 // ---------- only the eval bar ----------
 // The host draws it (evalbar.js); this decides what it shows. It must never show a number that is wrong for a moment:
 //   - a search is only shown from depth 8 on (a few milliseconds): what it says before that still jumps about
@@ -460,7 +465,8 @@ function renderAnalysis() {
   $('bestEval').textContent = '';
   $('depth').textContent = '';
   $('lines').innerHTML = '';
-  $('arrows').innerHTML = '';
+  const ahead = premoveArrows();
+  $('arrows').innerHTML = ahead;
   $('evalbar').classList.toggle('flipped', flipped);
   if (page.locked) { renderBoard(); return; }
   if (game && game.isGameOver()) {
@@ -487,7 +493,7 @@ function renderAnalysis() {
     if (!l || !l.pv.length) continue;
     svg += i === 0 ? arrow(l.pv[0], '#3fbf3f', 0.14, 0.85) : arrow(l.pv[0], '#4a90e2', 0.09, 0.5);
   }
-  $('arrows').innerHTML = svg;
+  $('arrows').innerHTML = ahead + svg;
 
   $('lines').innerHTML = lines
     .map((l) => l && l.pv.length
@@ -1037,10 +1043,15 @@ function turnTo(turn, opts = {}) {
 
 // Show a position that came from a picture straight on the board and start analysing it.
 // If it cannot be a real position, open the editor on it instead so it can be fixed.
-function applyScan(out) {
+let shotPremove = null; // the premove taken back from the picture that was read: { from, to, fen }
+function applyScan(out, asDrawn = false) {
   const res = out.result;
   const black = res.bottom === 'black';
-  const grid = black ? rotateGrid(res.grid) : res.grid;
+  const drawn = black ? rotateGrid(res.grid) : res.grid;
+  // chess.com draws a premove as if it had been played
+  const pre = asDrawn ? null : takeBack(drawn.flat().map((p) => p || '.'), res.red || [], res.lit || []);
+  if (pre && !res.orientationUnsure && adoptWithout(pre, out, black)) return;
+  const grid = drawn;
   const weak = weakSquares(res, black);
   const { turn, known, last } = readTurn(res, grid, black);
   const castle = homeCastling(grid);
@@ -1059,6 +1070,37 @@ function applyScan(out) {
   }
   const following = follow.mode === 'video' && out.source === 'video';
   adopt({ grid, flipped: black, turn, known, last, castle, weak, src: `scanned from the ${out.source}`, unsure: res.orientationUnsure, verb: following ? 'Following the video' : `Scanned from the ${out.source}` });
+}
+
+// A picture with a premove in it. When nothing else explains it, the position without the premove is taken at once.
+// Otherwise the picture is taken as it is drawn, and one click takes the premove back.
+function adoptWithout(pre, out, black, asked = false) {
+  const grid = Array.from({ length: 8 }, (_, r) => pre.cells.slice(r * 8, r * 8 + 8).map((p) => (p === '.' ? null : p)));
+  const turn = pre.white ? 'b' : 'w'; // it is the other side's move, or it would have been played
+  if (checkPosition(grid, turn)) return false;
+  const name = (i) => squareName(i >> 3, i & 7), from = name(pre.from), to = name(pre.to);
+  const back = { label: 'As drawn', run: () => applyScan(out, true) };
+  if (!pre.sure && !asked) {
+    applyScan(out, true);
+    if (!editor.isOpen()) {
+      showNote({
+        kind: 'warn', text: `${from}–${to} looks like a premove (red squares). If it is, it has not been played and the score is wrong.`,
+        actions: [{ label: 'Take it back', run: () => adoptWithout(pre, out, black, true) }, { label: 'Edit', run: editCurrent }],
+      });
+    }
+    return true;
+  }
+  const weak = weakSquares(out.result, black);
+  weak.delete(from); weak.delete(to);
+  if (pre.hidden) weak.add(to);
+  adopt({ grid, flipped: black, turn, known: true, castle: homeCastling(grid), weak, src: `scanned from the ${out.source}`, unsure: false, verb: `Scanned from the ${out.source}` });
+  shotPremove = { from, to, fen: curFen };
+  renderAnalysis();
+  showNote({
+    kind: pre.hidden ? 'warn' : 'info', text: `Premove ${from}–${to} left out: it has not been played yet.${pre.hidden ? ` A piece may be hidden on ${to}.` : ''}`,
+    actions: [back, { label: 'Edit', run: editCurrent }],
+  });
+  return true;
 }
 
 // Put a position on the board and say what it is.
@@ -1130,15 +1172,18 @@ const track = {
   ref: null, refFen: null, box: null, size: REGION,
   unverified: 0, timer: null, asked: 0, reading: false, pending: null, moved: 0,
   checking: null, // while the reader double-checks: { fen, unverified } when its picture was taken
+  premoves: [],   // drawn on the board in the video, not played yet: [{ from, to }]
+  heldAt: 0,      // since when the video has shown a piece out of its place, which is not a move (yet)
+  redMoves: false, // this video colours the last move red: there, red does not mean a premove
   strict: false,  // the last double-check was overtaken by moves and did not fit: hold still for the next one
 };
 function resetPicture() { // the board moved in the video, or Follow stopped: the old thumbnail means nothing now
   clearTimeout(track.timer);
-  Object.assign(track, { ref: null, refFen: null, box: null, unverified: 0, timer: null, asked: 0, pending: null, checking: null, strict: false });
+  Object.assign(track, { ref: null, refFen: null, box: null, unverified: 0, timer: null, asked: 0, pending: null, checking: null, strict: false, heldAt: 0 });
 }
 function resetTrack() {
   resetPicture();
-  Object.assign(track, { live: null, liveLast: null, recent: [], black: null, reading: false, trust: 0, fresh: false, emptied: false, doubt: null, moved: 0 });
+  Object.assign(track, { live: null, liveLast: null, recent: [], black: null, reading: false, trust: 0, fresh: false, emptied: false, doubt: null, moved: 0, premoves: [], redMoves: false });
 }
 // On how many squares two placements differ.
 const differ = (a, b) => {
@@ -1161,6 +1206,7 @@ function askFrame() {
 const followed = () => (follow.mode === 'dom' ? 'page' : 'video');
 function playLive(moves, weak = null) {
   if (!moves.length) return;
+  track.heldAt = 0;
   const showing = atLive();
   const last = moves[moves.length - 1];
   if (showing) {
@@ -1193,6 +1239,26 @@ function jumpLive(fen, weak, fresh = false, last = null, known = true) {
   }
   track.liveLast = last;
   track.recent = [];
+}
+
+// Premoves in the video: shown as arrows over the position that is really on the board, until they are played or
+// taken back.
+function setPremoves(list) {
+  if (list.length === track.premoves.length && list.every((m, i) => m.from === track.premoves[i].from && m.to === track.premoves[i].to)) return;
+  // in the order they were made: the ones known already first
+  const known = track.premoves.filter((k) => list.some((m) => m.from === k.from && m.to === k.to));
+  track.premoves = known.concat(list.filter((m) => !known.some((k) => m.from === k.from && m.to === k.to)));
+  renderAnalysis();
+  renderLive();
+}
+
+// Something out of place is not a move for as long as this. A hand can hold a piece for a long time while the other
+// side thinks; a move by the side that is not on the move means the turn was wrong after all, if it stays.
+const HELD = 30000, WRONG_SIDE = 2400;
+const heldFor = () => { if (!track.heldAt) track.heldAt = Date.now(); return Date.now() - track.heldAt; };
+function lookIn(ms) {
+  clearTimeout(track.timer);
+  track.timer = setTimeout(() => { if (follow.mode === 'video') askFrame(); }, ms);
 }
 
 const boxFractions = (b, size) => [b[0] / size[0], b[1] / size[1], b[2] / size[0], b[3] / size[1]].map((v) => Math.max(0, Math.min(1, v)));
@@ -1339,24 +1405,44 @@ function onFollowTiles(d) {
   const size = d.size || REGION;
   let r;
   try {
-    r = fastMove({ ref: track.ref, now: d.px, was: d.was || null, size, box: track.box, fen, black: !!track.black, lastMove: track.liveLast });
+    r = fastMove({ ref: track.ref, now: d.px, was: d.was || null, size, box: track.box, fen, black: !!track.black, lastMove: track.liveLast, sure: !turnGuess, premoves: track.premoves, redMoves: track.redMoves });
   } catch (e) { r = { unsure: String((e && e.message) || e) }; }
   // nothing moved in plain sight; if something stays over a few squares, look underneath in a quiet moment
-  if (r.none) { if (r.hidden.length && !d.part) checkSoon(); return; }
-  if (!r.moves) { if (!d.part) askFrame(); return; } // (part: the picture is still moving, another one follows)
+  if (r.none) {
+    if (d.part) return;
+    track.heldAt = 0;
+    setPremoves(r.premoves || []);
+    if (r.hidden.length) checkSoon();
+    return;
+  }
+  if (!r.moves) { // (part: the picture is still moving, another one follows)
+    if (d.part) return;
+    // the side that is waiting holds its next piece ready: nothing to look at until something else changes
+    // (unless it is the piece that moved last: it may only have hung over that square, and now stands on another)
+    const waiting = r.held && !turnGuess && heldOf(fen, r.held) !== fen.split(' ')[1] && !(track.liveLast && track.liveLast.to === r.held);
+    if (waiting && heldFor() < HELD) { lookIn(HELD - heldFor()); return; }
+    askFrame();
+    return;
+  }
+  if (r.other && !turnGuess) { // a move by the side that is not on the move: a sharp look, and time, will tell
+    if (!d.part) { heldFor(); askFrame(); }
+    return;
+  }
   follow.fails = 0;
+  if (r.red && !turnGuess) track.redMoves = true;
   playLive(r.moves);
-  track.ref = keepHidden(track.ref, d.px, size, track.box, r.hidden);
+  setPremoves(r.premoves || []);
+  if (r.held) heldFor();
+  track.ref = r.stale ? null : keepHidden(track.ref, d.px, size, track.box, r.hidden);
   track.refFen = liveFen();
   track.unverified += r.moves.length;
   // Check with the reader in the next quiet moment, or after a run of quick moves. While the checks keep agreeing,
   // check less often (1.5 s, 3 s, then 6 s of quiet; every 6, 9, then 12 moves): less work for a slow computer.
   if (track.unverified >= 6 + 3 * Math.min(track.trust, 2)) { clearTimeout(track.timer); askFrame(); } else checkSoon();
 }
-function checkSoon() {
-  clearTimeout(track.timer);
-  track.timer = setTimeout(() => { if (follow.mode === 'video') askFrame(); }, 1500 * 2 ** Math.min(track.trust, 2));
-}
+const checkSoon = () => lookIn(1500 * 2 ** Math.min(track.trust, 2));
+
+const heldOf = (fen, sq) => { const p = expandPlacement(fen.split(' ')[0])[indexOf(sq)]; return p === p.toUpperCase() ? 'w' : 'b'; };
 
 // The board moved while something else had the panel (a Snapshot being read, the board being selected): the host sends
 // each change once, so look again as soon as there is time.
@@ -1466,7 +1552,8 @@ function followResult(out, d = null) {
   const ways = (res.orientationUnsure || read === cur ? [cur] : [cur, read]).map(view);
 
   // From now on, thumbnails are compared with this picture's, on a grid lined up with the board exactly.
-  const settle = (v) => {
+  // off: squares (from a8) that do not show what really stands there. They keep the picture they had.
+  const settle = (v, off = []) => {
     track.unverified = 0;
     track.black = v.black;
     clearTimeout(track.timer);
@@ -1475,9 +1562,12 @@ function followResult(out, d = null) {
     const b = Array.isArray(d.box) ? d.box : [0.05, 0.05, 0.95, 0.95];
     const guess = { x: b[0] * n, y: b[1] * n, w: (b[2] - b[0]) * n, h: (b[3] - b[1]) * n };
     const exact = exactBox(res, d);
+    const old = track.box && track.ref && track.size === n ? { px: track.ref, box: track.box } : null;
     if (exact) track.box = exact;
     else { try { track.box = alignBoard(d.px, n, v.placement, v.black, guess); } catch (e) { track.box = guess; } }
-    track.ref = d.px;
+    const fits = old && Math.abs(old.box.x - track.box.x) < 1.5 && Math.abs(old.box.y - track.box.y) < 1.5;
+    // (with no older picture to take them from, the reader has to look at every change until the board is itself again)
+    track.ref = !off.length ? d.px : fits ? keepHidden(old.px, d.px, n, track.box, off.map((i) => (v.black ? 63 - i : i))) : null;
     track.refFen = liveFen();
     track.size = n;
     // the page cuts its sharp pictures for the reader with the same, better box
@@ -1496,6 +1586,8 @@ function followResult(out, d = null) {
   track.emptied = false;
   const same = !fresh && fen && ways.find((v) => v.placement === fen.split(' ')[0]);
   if (same) { // the quick look was right (or only a highlight or an arrow changed)
+    track.heldAt = 0;
+    setPremoves([]);
     if (track.unverified) track.trust++;
     track.doubt = null;
     settle(same);
@@ -1511,6 +1603,30 @@ function followResult(out, d = null) {
     }
     return;
   }
+  // Premoves are drawn on the board, or a piece is in the hand: what was really played under them.
+  const beneath = (hand) => {
+    if (fresh || !fen) return null;
+    for (const v of ways) {
+      const cells = expandPlacement(v.placement), weak = new Set([...v.weak].map(indexOf));
+      const r = explain({
+        fen, hand, sure: !turnGuess, known: track.premoves, red: new Set(track.redMoves ? [] : v.black === read ? res.red || [] : []),
+        see: (i, p) => (cells[i] === p ? 'ok' : hand && weak.has(i) ? 'half' : cells[i] === '.' ? 'empty' : 'piece'),
+        like: (from, to, p) => (cells[to] === p || (p.toLowerCase() === 'p' && (to < 8 || to > 55)) ? 1 : 0),
+      });
+      if (r && (r.premoves.length || r.held)) return { v, r };
+    }
+    return null;
+  };
+  const accept = ({ v, r }) => {
+    track.doubt = null;
+    track.black = v.black;
+    if (r.moves.length) { if (atLive()) flipped = v.black; playLive(nameMoves(fen, r.moves)); }
+    setPremoves(r.premoves);
+    if (r.stale) { track.ref = null; settle(v, r.off); track.ref = null; } else settle(v, r.off);
+    if (r.held) lookIn(HELD - Math.min(HELD - 1000, heldFor())); else track.heldAt = 0;
+  };
+  const ahead = beneath(false);
+  if (ahead) { accept(ahead); return; }
   if (track.unverified) track.trust = 0; // the quick look got something wrong: check it more often again
   // Moves the quick look found but the reader does not confirm: work the line out again from before them. If no line
   // leads from there, they were right after all and more moves have come since: go on from here.
@@ -1521,8 +1637,34 @@ function followResult(out, d = null) {
   };
   const before = taken ? history[history.length - taken] : null;
   let next = fresh || !fen ? null : before ? lineTo(before.fen, []) : lineTo(fen, track.recent);
+  // A move by the side that is not on the move: the presenter took a move back, or a piece is held over a square it
+  // could go to. Only when it stays was it the turn that was wrong.
+  const wrongSide = next && !before && !turnGuess && next.line.moves.length === 1 && new Chess(next.line.fen).turn() === fen.split(' ')[1];
+  if (wrongSide) {
+    if (atLive() && history.slice(-2).some((h) => h.fen.split(' ')[0] === next.v.placement)) next = null;
+    else if (heldFor() < WRONG_SIDE) { settle(next.v, offSquares(fen, next.v.placement)); lookIn(WRONG_SIDE - heldFor() + 50); return; }
+  }
   const kept = before && !next ? lineTo(fen, track.recent) : null;
-  if (before && !kept) {
+  const stepBack = (v) => (fresh || reset || !atLive() ? -1 : [...history].reverse().slice(0, 12).findIndex((h) => h.fen.split(' ')[0] === v.placement));
+  const revise = (v) => { // the piece hung over one square, which looked like the move, and was put down on another
+    const h = history[history.length - 1], last = track.liveLast;
+    if (fresh || before || !atLive() || !h || !last) return null;
+    const line = findLine(h.fen, v.placement, { maxPly: 2 });
+    return line && line.moves[0].from === last.from && new Chess(line.moves[0].fen).turn() !== h.fen.split(' ')[1] ? { v, line, h } : null;
+  };
+  const goesBack = !next && !kept && ways.some((v) => stepBack(v) >= 0);
+  const again = next || kept || goesBack ? null : ways.map(revise).find(Boolean);
+  if (again) {
+    history.pop();
+    setPosition(again.h.fen, 'video: corrected', { lastMove: again.h.lastMove, live: true });
+    playLive(again.line.moves, again.v.weak);
+    setPremoves([]);
+    settle(again.v);
+    return;
+  }
+  const held = next || kept || goesBack ? null : beneath(true);
+  if (held && (held.r.moves.length || heldFor() < HELD)) { accept(held); return; }
+  if (before && !kept && !goesBack) {
     history.splice(history.length - taken);
     future = [];
     setPosition(before.fen, 'video: corrected', { lastMove: before.lastMove, live: true });
@@ -1536,22 +1678,23 @@ function followResult(out, d = null) {
     track.black = v.black;
     track.doubt = null;
     playLive(line.moves, v.weak);
+    setPremoves([]);
     settle(v);
     return;
   }
   // back to a position of a few moves ago: the presenter stepping back through the moves, or a takeback
-  if (!fresh && !reset && atLive()) {
-    for (const v of ways) {
-      const k = [...history].reverse().slice(0, 12).findIndex((h) => h.fen.split(' ')[0] === v.placement);
-      if (k < 0) continue;
-      for (let i = 0; i <= k; i++) { future.push({ fen: curFen, lastMove }); const h = history.pop(); curFen = h.fen; lastMove = h.lastMove; }
-      const fenNow = curFen;
-      setPosition(fenNow, 'video: back', { lastMove, live: true });
-      track.liveLast = lastMove;
-      track.recent = [];
-      settle(v);
-      return;
-    }
+  for (const v of ways) {
+    const k = stepBack(v);
+    if (k < 0) continue;
+    for (let i = 0; i <= k; i++) { future.push({ fen: curFen, lastMove }); const h = history.pop(); curFen = h.fen; lastMove = h.lastMove; }
+    const fenNow = curFen;
+    setPosition(fenNow, 'video: back', { lastMove, live: true });
+    track.liveLast = lastMove;
+    track.recent = [];
+    track.heldAt = 0;
+    setPremoves([]);
+    settle(v);
+    return;
   }
   // not a few moves away: the video jumped, or a misread. Only take it if it is a real position and fairly sure.
   const v = view(res.orientationUnsure ? cur : read);
@@ -1567,11 +1710,18 @@ function followResult(out, d = null) {
     return;
   }
   track.doubt = null;
+  track.heldAt = 0;
   track.black = v.black;
+  setPremoves([]);
   jumpLive(fenFrom({ grid: v.grid, turn, castle: homeCastling(v.grid) }), v.weak, fresh || v.placement === START_PLACEMENT, last, known);
   settle(v);
   if (turnGuess && atLive()) watchClocks(follow.board, false);
 }
+
+const offSquares = (fen, placement) => {
+  const a = expandPlacement(fen.split(' ')[0]);
+  return expandPlacement(placement).flatMap((p, i) => (p === a[i] ? [] : [i]));
+};
 
 // The board is there but empty: nothing to read until pieces appear (the host still watches the area).
 function waitForGame(res, d) {
@@ -1671,6 +1821,7 @@ function stopVideoFollow() {
   follow.others = [];
   clearTimeout(seek.timer);
   seek.timer = null;
+  setPremoves([]);
   resetTrack();
   clearInterval(followClock);
   followClock = null;
@@ -1833,6 +1984,9 @@ function renderLive() {
     const n = future.length;
     cls = 'behind';
     text = n ? `${n} move${n === 1 ? '' : 's'} behind the ${followed()}` : `Behind the ${followed()}`;
+  } else if (follow.state === 'watch' && track.premoves.length) {
+    const [m] = track.premoves, n = track.premoves.length;
+    text = n > 1 ? `Live · ${n} premoves, not played yet` : `Live · premove ${m.from}–${m.to}, not played yet`;
   }
   el.className = `live ${cls}${follow.others.length > 1 ? ' many' : ''}`;
   $('liveText').textContent = text;

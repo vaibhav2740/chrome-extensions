@@ -4,7 +4,7 @@ import { Chess } from "../lib/chess.js";
 import * as core from "../scanner/core.js";
 import { REGION } from "../video-track.js";
 import { FakeEngine, bootHost, bootPanel, checker, sleep } from "./harness.mjs";
-import { TRUE_BOX, frame as thumbOf, loadSet } from "./synth.mjs";
+import { TRUE_BOX, expand, frame as thumbOf, loadSet } from "./synth.mjs";
 
 const { check, done } = checker();
 const START = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR";
@@ -271,6 +271,130 @@ console.log("5. what the host shows of the clocks");
   L.fromPanel({ type: "clockLook", id: 9, board });
   check("a game being played on this tab: no picture of its clocks", L.last("clockLook").ok === false && !L.last("clockLook").px);
   L.w.close();
+}
+
+console.log("6. premoves, and pieces held ready");
+{
+  // the board as chess.com draws it with these premoves
+  const ahead = (...pre) => { const c = expand(pl()); const at = (q) => (8 - +q[1]) * 8 + q.charCodeAt(0) - 97; for (const [a, b] of pre) { c[at(b)] = c[at(a)]; c[at(a)] = "."; } return core.gridToPlacement(Array.from({ length: 8 }, (_, r) => c.slice(r * 8, r * 8 + 8).map((p) => (p === "." ? null : p)))); };
+  const arrows = () => ($("arrows").innerHTML.match(/#e5484d" stroke/g) || []).length;
+  const strip = () => $("liveText").textContent;
+  FakeEngine.think = null; FakeEngine.readMs = 5;
+  g.reset();
+  await follow(START);
+  await sharp(START, { seed: 60 });
+  let m;
+  for (const san of ["e4", "e5", "Nf3", "Nc6"]) { m = g.move(san); tiles(pl(), { highlight: [m.from, m.to], seed: 61 }); }
+  const lit = { highlight: ["b8", "c6"] };
+  tiles(ahead(["b7", "c6"]), { ...lit, red: ["b7", "c6"], seed: 62 });
+  check("a premove (b7 takes back on c6): the position stays the real one, White to move", fenNow().startsWith(pl() + " w") && chips() === "Start e4 e5 Nf3 Nc6", fenNow());
+  check("it is shown as a red arrow, and the strip says what it is", arrows() === 1 && strip() === "Live · premove b7–c6, not played yet", `${arrows()} ${strip()}`);
+  await sharp(ahead(["b7", "c6"]), { ...lit, red: ["b7", "c6"], seed: 63 }, { red: [9, 18], lit: [1] });
+  check("the reader's sharp look agrees", fenNow().startsWith(pl() + " w") && arrows() === 1 && T.unverified === 0 && inStep(), `${fenNow()} ${arrows()}`);
+  $("undo").click();
+  check("looking back at an earlier move: no arrow there", arrows() === 0);
+  $("liveCatch").click();
+  check("and there again on catching up", arrows() === 1);
+  tiles(pl(), { ...lit, seed: 64 });
+  check("taken back: the arrow goes, nothing else changes", arrows() === 0 && strip() === "Live · in step with the video" && fenNow().startsWith(pl() + " w"), strip());
+  tiles(ahead(["b7", "c6"]), { ...lit, red: ["b7", "c6"], seed: 65 });
+  m = g.move("Bb5");
+  tiles(ahead(["b7", "c6"]), { highlight: [m.from, m.to], red: ["b7", "c6"], seed: 66 });
+  check("the opponent moves, the premove is still drawn: the move is played at once", chips().endsWith("Nc6 Bb5") && fenNow().startsWith(pl() + " b") && arrows() === 1, `${chips()} ${arrows()}`);
+  m = g.move("a6"); tiles(pl(), { highlight: [m.from, m.to], seed: 67 });
+  tiles(ahead(["b7", "c6"]), { highlight: [m.from, m.to], red: ["b7", "c6"], seed: 68 });
+  g.move("Bxc6"); m = g.move("bxc6");
+  tiles(pl(), { highlight: [m.from, m.to], seed: 69 });
+  check("it is played: both moves, no arrow left", chips().endsWith("a6 Bxc6 bxc6") && arrows() === 0 && inStep(), chips());
+
+  // Black holds the bishop ready while White is thinking, and White moves
+  const grabs = count("followGrab");
+  const held = { from: "f8", at: [4.2, 4.6] };
+  tiles(pl(), { highlight: [m.from, m.to], held, seed: 70 });
+  check("a piece in the hand of the side that waits: nothing happens, and the reader is not even asked", chips().endsWith("bxc6") && count("followGrab") === grabs && inStep(), chips());
+  m = g.move("d3");
+  tiles(pl(), { highlight: [m.from, m.to], held, seed: 71 });
+  check("the opponent's move shows at once, not when the piece is put down", chips().endsWith("bxc6 d3") && count("followGrab") === grabs, chips());
+  m = g.move("Bd6");
+  tiles(pl(), { highlight: [m.from, m.to], seed: 72 });
+  check("and the held piece's move when it is", chips().endsWith("d3 Bd6") && fenNow().startsWith(pl()), chips());
+  // the presenter takes that move back
+  g.undo();
+  FakeEngine.read = () => seen(pl());
+  T.asked = 0;
+  const g2 = count("followGrab");
+  tiles(pl(), { seed: 73 });
+  check("a move taken back is not played as one", chips().endsWith("d3 Bd6") && count("followGrab") === g2 + 1, chips());
+  await sharp(pl(), { seed: 74 });
+  check("it is stepped back", fenNow().startsWith(pl() + " b"), fenNow());
+  tiles(ahead(["g8", "f6"]), { red: ["g8", "f6"], seed: 75 });
+  check("Black is to move here, so red squares with a black piece moved are a move", chips().endsWith("d3 Nf6"), chips());
+  T.redMoves = false;
+  m = { from: "g8", to: "f6" }; g.move("Nf6");
+  tiles(ahead(["f6", "g4"]), { red: ["f6", "g4"], seed: 76 });
+  const on = arrows();
+  $("auto").checked = false; $("auto").onchange();
+  check("Follow off: the arrow goes", on === 1 && arrows() === 0, `${on} ${arrows()}`);
+}
+
+console.log("7. a premove in a Snapshot");
+{
+  const shot = "r2qkbnr/4pppp/p1p3b1/3pN3/6P1/1PN4P/P1PP1P2/R1BQKB1R", real = "r2qkbnr/1p2pppp/p1n3b1/3pN3/6P1/1PN4P/P1PP1P2/R1BQKB1R";
+  const whole = { found: "grid", corners: [[320, 90], [960, 90], [960, 630], [320, 630]], boards: [[320, 90, 960, 630]], imageSize: [1280, 720] };
+  const act = (label) => [...$("scanNote").querySelectorAll("button")].find((b) => b.textContent === label);
+  const snap = async (over) => {
+    FakeEngine.read = () => seen(shot, { ...whole, ...over });
+    const n = count("videoFrame"), a = count("snapshot");
+    $("snap").click();
+    await waitFor(() => count("videoFrame") > n || count("snapshot") > a);
+    if (count("snapshot") > a) tell({ type: "snapshot", fen: null, src: "none", auto: false, id: last("snapshot").id });
+    await waitFor(() => count("videoFrame") > n);
+    tell({ type: "videoFrame", id: last("videoFrame").id, ok: true, blob: blob(), size: [1280, 720] });
+    await sleep(60);
+  };
+  await snap({ red: [9, 18], lit: [1] });
+  check("the knight under it is known from the last move: the real position, White to move", fenNow().startsWith(real + " w"), fenNow());
+  check("the note says what was done", /Premove b7–c6 left out/.test($("noteText").textContent), $("noteText").textContent);
+  check("and shows it", /#e5484d/.test($("arrows").innerHTML));
+  act("As drawn").click();
+  check("one click takes the picture as it is drawn", fenNow().startsWith(shot) && !/#e5484d/.test($("arrows").innerHTML), fenNow());
+  await snap({ red: [9, 18], lit: [] });
+  check("without that proof the picture stays as drawn, with a warning", fenNow().startsWith(shot) && /looks like a premove/.test($("noteText").textContent), $("noteText").textContent);
+  act("Take it back").click();
+  check("one click takes the premove back, and marks what may be hidden", fenNow().startsWith("r2qkbnr/1p2pppp/p5b1/3pN3") && /may be hidden on c6/.test($("noteText").textContent), `${fenNow()} ${$("noteText").textContent}`);
+  await snap({ red: [], lit: [] });
+  check("no red: nothing is said", !/premove/i.test($("noteText").textContent) || $("scanNote").hidden, $("noteText").textContent);
+}
+
+console.log("8. a white pawn moves in a soft picture, no colours for the last move");
+{
+  const soft = loadSet("P2_italian__B_merida_green.png", [[220, 220, 220], [171, 171, 171]]);
+  const A = "1nbqkbnr/rpppp1pp/p4p2/8/1P4P1/P7/2PPPP1P/RNBQKBNR", B = "1nbqkbnr/rpppp1pp/p4p2/8/1P3PP1/P7/2PPP2P/RNBQKBNR"; // f4
+  const pics = [A, A, B, B].map((p, i) => thumbOf(soft, p, { blur: true, seed: 80 + i }));
+  let shown = 0, k = 0;
+  const H = bootHost({
+    html: "<video></video>",
+    before(w, rect) {
+      const v = w.document.querySelector("video");
+      Object.defineProperties(v, { videoWidth: { value: 1280 }, videoHeight: { value: 720 }, readyState: { value: 4 }, paused: { value: false } });
+      rect(v, 0, 0, 960, 540);
+      w.HTMLCanvasElement.prototype.getContext = () => ({ drawImage() {}, getImageData: (x, y, a, b) => {
+        const d = new Uint8ClampedArray(a * b * 4).fill(255), px = pics[shown + (k++ & 1)];
+        if (a === REGION && b === REGION) for (let i = 0; i < a * b; i++) for (let c = 0; c < 3; c++) d[i * 4 + c] = px[i * 3 + c];
+        return { data: d };
+      } });
+      w.HTMLCanvasElement.prototype.toBlob = (cb) => cb(new w.Blob([new Uint8Array([1])]));
+    },
+  });
+  H.fromPanel({ type: "hello" });
+  await sleep(20);
+  H.fromPanel({ type: "followStart", board: [0.25, 0.125, 0.75, 0.875] });
+  await sleep(500);
+  const sent = () => H.toPanel.filter((x) => x.type === "followTiles" && !x.part).length, n = sent();
+  shown = 2;
+  await waitFor(() => sent() > n, 1500);
+  check("it reaches the panel, and the video's own noise does not", n === 0 && sent() === 1, `${n} ${sent()}`);
+  H.w.close();
 }
 
 P.w.close();

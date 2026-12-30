@@ -10,8 +10,13 @@
 // Squares that are covered or still moving (a pop-up on a stream, an arrow, a cursor) are left out: a move is only taken
 // when every square it touches is in plain sight. Anything else unclear (a promotion, a cut to another position)
 // returns `unsure` and the caller asks the neural reader instead, so a wrong guess is never forced.
+//
+// A piece the player already holds while the other side thinks, or a move made ahead of time (a premove), is not a
+// move yet: what was really played is found underneath it (premove.js).
 
 import { nameMoves, walker } from './notation.js';
+import { explain, indexOf } from './premove.js';
+import { colouredSquares } from './scanner/lastmove.js';
 
 export const REGION = 160; // thumbnail edge
 const K = 10; // looks per square, each way
@@ -173,23 +178,69 @@ export function squareOf(i, black) {
 // ref, now: thumbnails (REGION x REGION, RGB) of the last known position and of the video now. box: alignBoard's
 // result. fen: the position `ref` shows. black: Black is at the bottom of the picture. lastMove: {from, to} of the
 // move that led to it (its squares may be highlighted). was: the thumbnail a moment before `now`, when the picture has
-// not come to rest: squares that differ between the two are still moving.
+// not come to rest: squares that differ between the two are still moving. sure: whose move it is is known, not a guess.
+// premoves: the ones shown already. redMoves: this video colours the last move red, so red does not mean a premove.
 // -> { moves: [{san, from, to, fen}] } | { none: true } (nothing moved) | { unsure: reason }
 //    with `hidden`: the drawn squares that could not be judged, if any (see keepHidden)
-export function fastMove({ ref, now, was = null, size = REGION, box, fen, black = false, lastMove = null, channels = 3 }) {
+//    premoves: [{from, to}] drawn on the board, not played. held: the square whose piece is in the player's hand.
+//    other: the only move that fits is by the side that is not on the move. red: the squares of the move are red.
+export function fastMove({ ref, now, was = null, size = REGION, box, fen, black = false, lastMove = null, channels = 3, sure = true, premoves = [], redMoves = false }) {
   const A = boardStats(ref, size, box, channels), B = boardStats(now, size, box, channels);
   const W = was && boardStats(was, size, box, channels);
   const how = { A, B, W, fen, black, lastMove };
   // at rest: take the board as it looks. Only when that makes no sense may something be lying over it.
   const plain = W ? null : judge({ ...how, covers: false });
-  if (plain && !plain.unsure) return { ...plain, hidden: [] };
+  if (plain && plain.none) return { ...plain, hidden: [] };
+  const marks = colouredSquares({ width: size, height: size, data: now, channels }, [box.x, box.y, box.x + box.w, box.y + box.h], black);
+  const red = new Set(marks ? marks.red : []);
+  if (plain && plain.moves) {
+    const [m] = plain.moves;
+    plain.hidden = [];
+    plain.other = byOther(plain.moves, fen);
+    plain.red = plain.moves.length === 1 && red.has(indexOf(m.from)) && red.has(indexOf(m.to));
+    const plainly = plain.moves.length === 1 ? !plain.red || (sure && !plain.other) : red.size < 2;
+    if (plainly || redMoves) return plain;
+  }
+  const under = (hand) => beneath({ ...how, red: redMoves ? new Set() : red, sure, known: premoves, hand });
+  const ahead = red.size > 1 ? under(false) : null;
+  if (ahead) return ahead;
+  if (plain && plain.moves) return plain;
   const r = judge({ ...how, covers: true });
-  if (r.moves || W) return r;
-  return { ...plain, hidden: r.hidden || [] };
+  if (r.moves) return { ...r, other: byOther(r.moves, fen) };
+  if (W && r.none) return r;
+  return under(true) || (W ? r : { ...plain, hidden: r.hidden || [] });
+}
+// A single move after which it is the same side's turn as before: the other side made it.
+const byOther = (moves, fen) => moves.length === 1 && moves[0].fen.split(' ')[1] === fen.split(' ')[1];
+
+// What was played, when a piece is in the hand or premoves are drawn on the board.
+function beneath({ A, B, W, fen, black, lastMove, red, sure, known, hand }) {
+  const l = look({ A, B, W, before: drawnBoard(fen.split(' ')[0], black), covers: false, part: true });
+  if (l.unsure) return null;
+  const { occ0, d, dThr, kind } = l;
+  const at = (i) => (black ? 63 - i : i); // from White's side to as drawn, and back
+  const hl = new Set(lastMove ? [lastMove.from, lastMove.to] : []);
+  const like = (f, t) => alike(A.lum[at(f)], A.mean[at(f)], B.lum[at(t)], B.mean[at(t)]);
+  const see = (i, p, same) => {
+    const k = at(i), what = kind[k];
+    if (what === null) return null;
+    if ((p !== '.') !== (what === 'piece') || what === 'half') return what;
+    // the piece that stood here before must still look the same, and another one must not
+    if (p !== '.' && occ0[k]) return same === (d[k] <= dThr * (hl.has(squareOf(k, black)) ? 3 : 1.5)) ? 'ok' : 'piece';
+    return 'ok';
+  };
+  const r = explain({ fen, see, red, like, sure, known, hand });
+  if (!r || (!r.premoves.length && !r.held)) return null;
+  // the piece on the new square must be the one that left the old one
+  if (r.moves.some((m) => m.promotion || like(indexOf(m.from), indexOf(m.to)) < 0.55)) return null;
+  const more = { premoves: r.premoves, held: r.held, hidden: r.off.map(at), stale: r.stale };
+  if (r.moves.length) return { moves: nameMoves(fen, r.moves), ...more };
+  return r.held ? { unsure: 'a piece is in the hand', ...more } : { none: true, ...more };
 }
 
-function judge({ A, B, W, fen, black, lastMove, covers }) {
-  const before = drawnBoard(fen.split(' ')[0], black);
+// What each square shows now, next to the reference picture. part: say so when a square is half covered, instead of
+// giving up. kind: 'empty', 'piece', 'half', or null for a square that is still moving.
+function look({ A, B, W, before, covers, part = false }) {
   const occ0 = before.map((p) => p !== '.');
 
   // What an empty and an occupied square look like in this video, learnt from the reference picture.
@@ -211,21 +262,33 @@ function judge({ A, B, W, fen, black, lastMove, covers }) {
   const dThr = Math.max(14, quantile(occD, 0.5) * 3 + 6);
 
   // A square that looks as before keeps what it had; one that changed is empty or occupied by how busy it looks.
-  const occ1 = [], hidden = [], open = new Array(64).fill(true);
-  const hide = (i) => { hidden.push(i); open[i] = false; occ1.push(occ0[i]); };
+  const kind = [];
   for (let i = 0; i < 64; i++) {
     const s = B.sd[i];
-    if (W && (shapeDiff(W.lum[i], W.mean[i], B.lum[i], B.mean[i]) > dThr / 2 || Math.abs(W.mean[i] - B.mean[i]) > 24)) { hide(i); continue; }
-    if (covers && !W && d[i] > dThr / 2 && covered(A.rim[i], B.rim[i])) { hide(i); continue; }
+    if (W && (shapeDiff(W.lum[i], W.mean[i], B.lum[i], B.mean[i]) > dThr / 2 || Math.abs(W.mean[i] - B.mean[i]) > 24)) { kind.push(null); continue; }
+    if (covers && !W && d[i] > dThr / 2 && covered(A.rim[i], B.rim[i])) { kind.push(null); continue; }
     const looksSame = d[i] < dThr && Math.abs(s - A.sd[i]) < Math.max(4, 0.3 * Math.min(s, A.sd[i]));
-    if (looksSame) { occ1.push(occ0[i]); continue; }
+    if (looksSame) { kind.push(occ0[i] ? 'piece' : 'empty'); continue; }
     if (s > thr / 1.5 && s < thr * 1.5) { // neither empty nor a piece: something half over it
+      if (part) { kind.push('half'); continue; }
       if (!covers) return { unsure: 'a square is half covered' };
-      hide(i);
+      kind.push(null);
       continue;
     }
-    occ1.push(s > thr);
+    kind.push(s > thr ? 'piece' : 'empty');
   }
+  return { occ0, d, dThr, kind };
+}
+
+function judge({ A, B, W, fen, black, lastMove, covers }) {
+  const before = drawnBoard(fen.split(' ')[0], black);
+  const l = look({ A, B, W, before, covers });
+  if (l.unsure) return l;
+  const { occ0, d, dThr, kind } = l;
+  // a square that cannot be judged is left out, and keeps what it had
+  const open = kind.map((k) => k !== null), hidden = [];
+  open.forEach((v, i) => { if (!v) hidden.push(i); });
+  const occ1 = kind.map((k, i) => (k === null ? occ0[i] : k === 'piece'));
   if (hidden.length > 20) return { unsure: 'too much of the board is covered', hidden };
 
   const hl = new Set(lastMove ? [lastMove.from, lastMove.to] : []);
@@ -284,6 +347,12 @@ function judge({ A, B, W, fen, black, lastMove, covers }) {
       const f = drawn(plain[0].from), t = drawn(plain[0].to);
       if (alike(A.lum[f], A.mean[f], B.lum[t], B.mean[t]) < 0.55) return false;
     }
+    // two moves on four squares: each must have brought the piece that left, or it was another pair
+    if (plain.length === 2 && plain.some((m, k) => {
+      const f = drawn(m.from), t = drawn(m.to);
+      if (m.promotion || before[f] !== cells[t]) return false; // taken back at once, or one piece moved twice
+      return alike(A.lum[f], A.mean[f], B.lum[t], B.mean[t]) < 0.4;
+    })) return false;
     for (let i = 0; i < 64; i++) {
       if (!open[i] || !(occ0[i] && occ1[i])) continue;
       const sq = squareOf(i, black);
