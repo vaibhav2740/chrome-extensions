@@ -1,0 +1,99 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width">
+<title>The Opera Game · Great Games</title>
+<link rel="stylesheet" href="site.css">
+<style>
+  :root { color-scheme: dark; }
+  body { background: #0b1017; color: #eef2f6; min-height: 100vh; overflow-x: hidden; }
+  /* light from the film on the page around it */
+  .light { position: absolute; inset: 0; z-index: -1; overflow: hidden; background:
+    radial-gradient(620px 420px at 260px 230px, rgba(38, 122, 118, .50), transparent 70%),
+    radial-gradient(560px 460px at 900px 470px, rgba(58, 78, 176, .42), transparent 70%),
+    radial-gradient(460px 420px at 1240px 150px, rgba(150, 74, 140, .34), transparent 70%); }
+  header { color: #9fadba; }
+  .brand, nav .on { color: #fff; }
+  main { display: grid; grid-template-columns: 864px 1fr; gap: 28px; padding: 2px 24px 24px; }
+  .player { border-radius: 18px; overflow: hidden; background: #0d141c; box-shadow: 0 30px 70px rgba(0, 0, 0, .55), 0 0 0 1px rgba(255, 255, 255, .09); }
+  video { display: block; width: 864px; height: 486px; background: #0d141c; }
+  .bar { display: flex; align-items: center; gap: 14px; height: 46px; padding: 0 16px; color: #d5dde5; font-size: 13px; font-variant-numeric: tabular-nums; }
+  .bar button { all: unset; width: 30px; height: 30px; border-radius: 50%; display: grid; place-items: center; cursor: pointer; }
+  .bar button:hover { background: rgba(255, 255, 255, .12); }
+  .track { flex: 1; height: 22px; display: flex; align-items: center; cursor: pointer; }
+  .track i { display: block; width: 100%; height: 4px; border-radius: 2px; background: rgba(255, 255, 255, .18); }
+  .track i::before { content: ""; display: block; height: 100%; width: var(--at, 0%); border-radius: 2px; background: #70e8c8; }
+  .tag { font-size: 11px; font-weight: 700; letter-spacing: .04em; padding: 2px 6px; border-radius: 5px; background: rgba(255, 255, 255, .13); }
+  .about { display: flex; align-items: center; gap: 8px; margin-top: 16px; }
+  .about div { margin-right: auto; }
+  h1 { font-size: 23px; }
+  p { margin: 3px 0 0; color: #9fadba; font-size: 14px; }
+  .chip { font: inherit; font-size: 13px; font-weight: 600; color: #dfe6ec; background: rgba(255, 255, 255, .09); border: 0; border-radius: 999px; padding: 8px 14px; cursor: pointer; }
+  .chip:hover { background: rgba(255, 255, 255, .17); }
+  .chip.main { background: #70e8c8; color: #08231d; }
+  aside h2 { font-size: 15px; margin: 4px 0 12px; }
+  .card { display: grid; grid-template-columns: 150px 1fr; gap: 12px; margin-bottom: 14px; align-items: center; }
+  .card img { width: 150px; height: 84px; border-radius: 11px; display: block; }
+  .card b { display: block; font-size: 14px; line-height: 1.3; }
+  .card span { display: block; color: #9fadba; font-size: 12.5px; margin-top: 3px; }
+</style>
+</head>
+<body>
+<div class="light"></div>
+<header>
+  <div class="brand"><svg width="26" height="26" viewBox="0 0 26 26"><rect width="26" height="26" rx="8" fill="#70e8c8"/><path d="M7 7h6v6H7zM13 13h6v6h-6z" fill="#08231d"/></svg>Great Games</div>
+  <nav><b class="on">Lessons</b><b>Openings</b><b>Endgames</b><b>Library</b></nav>
+</header>
+<main>
+  <section>
+    <div class="player">
+      <video id="v" muted playsinline poster="poster.jpg"></video>
+      <div class="bar">
+        <button id="pp" aria-label="Play"><svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor"><path id="sign" d="M4 2.5v11l9-5.5z"/></svg></button>
+        <span id="now">0:00</span>
+        <div class="track" id="track"><i></i></div>
+        <span>LENGTH</span>
+        <span class="tag">HD</span>
+      </div>
+    </div>
+    <div class="about">
+      <div>
+        <h1>The Opera Game, move by move</h1>
+        <p>Lesson 1 · Attack with every piece</p>
+      </div>
+      <button class="chip main" data-stop="">Play all</button>
+      <button class="chip" data-stop="STOP_A">Play to move 8</button>
+      <button class="chip" data-stop="STOP_B">Play to move 15</button>
+    </div>
+  </section>
+  <aside>
+    <h2>Next lessons</h2>
+    <div class="card"><img src="cover-1.jpg" alt=""><div><b>The Immortal Game</b><span>Anderssen – Kieseritzky<br>London 1851</span></div></div>
+    <div class="card"><img src="cover-2.jpg" alt=""><div><b>The Evergreen Game</b><span>Anderssen – Dufresne<br>Berlin 1852</span></div></div>
+    <div class="card"><img src="cover-3.jpg" alt=""><div><b>Mate in eleven</b><span>Réti – Tartakower<br>Vienna 1910</span></div></div>
+    <div class="card"><img src="cover-4.jpg" alt=""><div><b>Rubinstein's Immortal</b><span>Rotlewi – Rubinstein<br>Łódź 1907</span></div></div>
+  </aside>
+</main>
+<script>
+  // the whole file first: a plain local server cannot send parts of it, which jumping in a video needs
+  const $ = (id) => document.getElementById(id), v = $('v');
+  let stop = Infinity;
+  fetch('demo.mp4').then((r) => r.blob()).then((b) => { v.src = URL.createObjectURL(b); });
+  const clock = (s) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
+  v.ontimeupdate = () => { // four times a second, also behind another window
+    if (v.currentTime >= stop) { stop = Infinity; v.pause(); }
+    $('now').textContent = clock(v.currentTime);
+    $('track').style.setProperty('--at', `${v.duration ? 100 * v.currentTime / v.duration : 0}%`);
+  };
+  v.onplay = v.onpause = () => {
+    $('sign').setAttribute('d', v.paused ? 'M4 2.5v11l9-5.5z' : 'M3.5 2.5h3v11h-3zM9.5 2.5h3v11h-3z');
+    $('pp').setAttribute('aria-label', v.paused ? 'Play' : 'Pause');
+  };
+  const toggle = () => { if (v.paused) v.play(); else v.pause(); };
+  $('pp').onclick = v.onclick = toggle;
+  $('track').onclick = (e) => { const r = $('track').getBoundingClientRect(); if (v.duration) { stop = Infinity; v.currentTime = v.duration * (e.clientX - r.left) / r.width; } };
+  document.querySelectorAll('[data-stop]').forEach((b) => { b.onclick = () => { stop = +b.dataset.stop || Infinity; v.currentTime = 0; v.play(); }; });
+</script>
+</body>
+</html>

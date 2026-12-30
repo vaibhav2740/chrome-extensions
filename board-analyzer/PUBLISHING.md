@@ -156,7 +156,8 @@ Ready in `store/` (redo them with `python3 scripts/store-art.py`): `icon-128.png
 **Screenshots** (5, 1280×800, no transparency). `scripts/store-shot.py` sizes the Chrome window, captures it at the
 exact size and adds a caption band over Chrome's tab bar:
 
-1. Build the release folder (section 3) and double-click `Start server.command`. Its pages are our own: `demo.html` plays
+1. Build the release folder (section 3) and double-click `Start server.command`. Its pages are our own, made to look like a
+   lesson site: `demo.html` plays
    Morphy's Opera game (made by `scripts/store-demo.py`) and stops by itself at two good positions, `article.html` has a
    diagram to scan. No channel, face or stream of anybody else is in the advert.
 2. Make a **new Chrome profile** without an account, load the unpacked `extension` folder there and pin the icon: no other

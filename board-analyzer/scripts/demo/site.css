@@ -1,0 +1,9 @@
+/* the made-up lesson site around our own chess video and article (scripts/store-demo.py) */
+* { box-sizing: border-box; }
+body { margin: 0; font: 15px/1.5 -apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui, sans-serif; -webkit-font-smoothing: antialiased; }
+header { display: flex; align-items: center; gap: 26px; height: 58px; padding: 0 24px; font-size: 14px; }
+.brand { display: flex; align-items: center; gap: 10px; font-size: 16px; font-weight: 700; letter-spacing: -.01em; margin-right: 14px; }
+.brand svg { display: block; }
+nav { display: flex; gap: 24px; }
+nav b { font-weight: 600; }
+h1 { letter-spacing: -.022em; line-height: 1.15; margin: 0; }

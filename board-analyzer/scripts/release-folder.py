@@ -5,8 +5,7 @@
 
     pawnshot-<version>.zip   the package (built now)
     extension/               the same files unpacked, for "Load unpacked"
-    demo.html, demo.mp4      our own chess video to follow (scripts/store-demo.py)
-    article.html             our own page with a chess picture to scan
+    demo.html, article.html  our own pages: a chess video to follow, a picture to scan (scripts/store-demo.py)
     fields.html              every text of the dashboard with a Copy button
     upload/                  icon and promo tiles; the screenshots and demo.mov land here too
     *.command                double-click: start the local server, take shot 1-5, record the video
@@ -19,9 +18,6 @@ import re
 import shutil
 import subprocess
 import sys
-
-import chess
-from PIL import Image, ImageDraw
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
@@ -133,42 +129,6 @@ document.querySelectorAll('button').forEach((b) => {{
 '''
 
 
-def article(out):
-    """Legal's trap after 4... g6: White to move wins with Nxe5. A brown book board, last move coloured."""
-    art = load('store-art')
-    sq = 62
-    pieces = art.render_pieces(sq)
-    board = chess.Board()
-    for san in 'e4 e5 Nf3 d6 Bc4 Bg4 Nc3 g6'.split():
-        last = board.push_san(san)
-    img = Image.new('RGB', (8 * sq, 8 * sq))
-    d = ImageDraw.Draw(img)
-    for s in chess.SQUARES:
-        x, y = chess.square_file(s) * sq, (7 - chess.square_rank(s)) * sq
-        dark = (chess.square_file(s) + chess.square_rank(s)) % 2 == 0
-        on = s in (last.from_square, last.to_square)
-        d.rectangle([x, y, x + sq - 1, y + sq - 1], fill=((170, 162, 58) if dark else (205, 210, 106)) if on else ((181, 136, 99) if dark else (240, 217, 181)))
-        p = board.piece_at(s)
-        if p:
-            im = pieces[('w' if p.color else 'b') + p.symbol().upper()]
-            img.paste(im, (x, y), im)
-    img.save(os.path.join(out, 'legal-trap.png'))
-    open(os.path.join(out, 'article.html'), 'w', encoding='utf-8').write(f'''<!doctype html>
-<html lang="en"><head><meta charset="utf-8"><title>A trap every beginner should know</title><style>{CSS}
-.two {{ display: flex; gap: 26px; margin-top: 16px; }}
-img {{ width: 496px; height: 496px; border-radius: 4px; flex: none; }}
-p {{ margin: 0 0 14px; }}
-</style></head><body><main><h1>A trap every beginner should know</h1>
-<div class="two"><img src="legal-trap.png" alt="Chess diagram">
-<div><p><b>1. e4 e5 2. Nf3 d6 3. Bc4 Bg4 4. Nc3 g6</b></p>
-<p>Black has pinned the knight on f3 to the queen, so it looks as if it cannot move.</p>
-<p>White to play. Is the pin real?</p>
-<p>The idea is named after Sire de Légal, who played it in Paris around 1750.</p></div></div>
-</main></body></html>
-''')
-    return board
-
-
 def command(path, lines):
     open(path, 'w').write('#!/bin/sh\n' + '\n'.join(lines) + '\n')
     os.chmod(path, 0o755)
@@ -187,7 +147,6 @@ def main(out):
     for f in ('icon-128.png', 'promo-small-440x280.png', 'promo-marquee-1400x560.png'):
         shutil.copy(os.path.join(ROOT, 'store', f), up)
     load('store-demo').main(out)
-    article(out)
     open(os.path.join(out, 'fields.html'), 'w', encoding='utf-8').write(fields)
 
     q = lambda s: "'" + s.replace("'", "'\\''") + "'"
