@@ -50,7 +50,7 @@ const engine = createEngineClient({
     depth: Math.max(8, Math.min(limits.maxDepth, +$('depthMax').value || 20)),
   }),
   onLines: (lines, done) => { if (barMode) barLines(done); else scheduleAnalysisRender(); },
-  onError: (message) => setStatus(message, true),
+  onError: (message) => { if (!page.locked) setStatus(message, true); },
   hashMb: weakDevice() ? 16 : 64,
 });
 

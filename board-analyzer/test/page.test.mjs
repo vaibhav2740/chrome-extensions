@@ -1,7 +1,7 @@
 // Follow on chess.com and lichess: reading the page's board (content.js) and keeping step with it (panel.js).
 import { Chess } from "../lib/chess.js";
 import fs from "node:fs";
-import { ROOT, bootHost, bootPanel, checker, sleep } from "./harness.mjs";
+import { FakeEngine, ROOT, bootHost, bootPanel, checker, sleep } from "./harness.mjs";
 const { check, done } = checker();
 
 console.log("0. the panel stays see-through on a dark site");
@@ -117,6 +117,10 @@ console.log("3. a rated puzzle: locked until it is finished, then of use at once
   const { $, tell, last, count } = P;
   await sleep(20);
   check("locked while it is being solved, and nothing is read", !$("lock").hidden && $("lockTitle").textContent === "Puzzle in progress" && count("snapshot") === 0 && !$("auto").checked);
+  // the engine is started before the page is known to be locked: if it fails then, that is no news for the lock
+  const failed = FakeEngine.last;
+  failed.onerror({});
+  check("an engine that fails to load says nothing over the lock", $("status").textContent === "", $("status").textContent);
   tell({ type: "page", site: "chesscom", locked: false, kind: null, reason: "", board: true, video: false });
   await sleep(60);
   check("solved: the lock lifts and the board on the page is followed", $("lock").hidden && $("auto").checked && count("snapshot") > 0 && /puzzle is finished/.test($("status").textContent), $("status").textContent);
@@ -124,6 +128,7 @@ console.log("3. a rated puzzle: locked until it is finished, then of use at once
   await show("5R1k/6pp/8/8/8/8/8/7K b - - 0 1");
   check("the final position is there (Rf8, mate)", $("bestMove").textContent === "Checkmate", $("bestMove").textContent);
   await show("7k/6pp/8/8/8/8/8/5R1K w - - 0 1");
+  check("and it is tried again once there is something to analyse", FakeEngine.last !== failed && FakeEngine.last.sent.some((m) => /^position fen 7k/.test(m)));
   check("stepping back on the page shows the puzzle, ready to be analysed", $("fen").value.startsWith("7k/6pp/8/8/8/8/8/5R1K w"), $("fen").value);
   tell({ type: "page", site: "chesscom", locked: true, kind: "puzzle", reason: "x", board: true, video: false });
   await sleep(20);

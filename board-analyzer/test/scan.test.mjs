@@ -554,6 +554,9 @@ console.log("6. manifest");
 const man = JSON.parse(fs.readFileSync(`${COPY}/manifest.json`, "utf8"));
 check("only activeTab/scripting/storage, no blanket host access", JSON.stringify(man.permissions.sort()) === '["activeTab","scripting","storage"]' && !man.host_permissions);
 check("the licence server is optional (asked for only when a key is activated), and only the shop in use is listed", JSON.stringify(man.optional_host_permissions) === '["https://api.gumroad.com/*"]');
+// lichess's puzzle, game and analysis pages send Cross-Origin-Embedder-Policy: require-corp. Chrome hands that on to the
+// panel in them, and then runs a worker (engine, board reader) only if its file is served with the policy as well.
+check("workers may run in pages that ask for cross-origin isolation (lichess)", (man.cross_origin_embedder_policy || {}).value === "require-corp");
 check("wasm allowed for extension pages", /wasm-unsafe-eval/.test(man.content_security_policy.extension_pages));
 const war = man.web_accessible_resources[0].resources.join(" ");
 check("only the panel page and the icons are web accessible (pages cannot probe the engine, models or code)", war === "panel.html icons/*", war);

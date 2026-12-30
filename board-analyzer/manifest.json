@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "Pawnshot: Chess Video Analysis & Position Scanner",
   "short_name": "Pawnshot",
-  "version": "2.3.2",
+  "version": "2.3.3",
   "description": "Follow a chess video move by move with Stockfish on your device. Scan a board from YouTube, a screenshot or picture. Fair-play safe.",
   "homepage_url": "https://github.com/vaibhav2740/chrome-extensions/tree/main/board-analyzer",
   "permissions": [
@@ -49,6 +49,9 @@
       ]
     }
   ],
+  "cross_origin_embedder_policy": {
+    "value": "require-corp"
+  },
   "content_security_policy": {
     "extension_pages": "script-src 'self' 'wasm-unsafe-eval'; object-src 'self'"
   },

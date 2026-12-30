@@ -78,11 +78,12 @@ demo pages to photograph, double-click files for every shot, and `fields.html`: 
 **From January 2027** Google changes the Privacy tab (an "I do not collect any user data" choice, an "Other user data"
 type, and a privacy policy for everyone). Read any new question there before answering.
 
-**Package:** `npm test` (every suite must pass), then `npm run pack` → `../pawnshot-2.3.2.zip` (~35 MB). Upload it to
+**Package:** `npm test` (every suite must pass), then `npm run pack` → `../pawnshot-2.3.3.zip` (~35 MB). Upload it to
 replace the draft. New since 2.2.0: whose move it is from the first look (last-move colours, the players' clocks), Follow
 plays moves sooner and no longer says it is behind when it is not, and eval bar and panel follow Apple's guide for
 system experiences. 2.3.1: the panel no longer turns white on dark sites such as X. 2.3.2: a finished rated puzzle
-on chess.com can be analysed.
+on chess.com can be analysed. 2.3.3: the engine runs on lichess's puzzle, game and analysis
+pages too (they isolate themselves, and Chrome refused the engine there).
 
 **Store listing:**
 
@@ -212,6 +213,8 @@ These can only be checked in a real browser, which I don't drive for you:
   and Snapshot must do nothing. When the game ends the lock should lift within two seconds, and stay off in game
   review. A game against a bot must not lock at all. Also check lichess: an ongoing game against a person, one against
   Stockfish (not locked), a finished one, /analysis, a puzzle (locked until solved).
+- **Engine on lichess**: open the panel on https://lichess.org/analysis and on a finished puzzle. A best move must appear,
+  never "Engine error: failed to load". Then Shift+click Snapshot there: the picture reader must work too.
 - **Rated puzzle** on chess.com: locked while you solve it. Within two seconds of "Solved" the panel should come back,
   showing the board; step back with chess.com's arrows and the best move should appear. The next puzzle locks it again.
   Try one you get wrong as well: if it stays locked then, send me a screenshot.
