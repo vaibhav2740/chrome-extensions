@@ -264,6 +264,7 @@
   const REGION = 160;
   const MOVED = 60; // thumbnail pixels that changed clearly: a piece moving changes a few hundred, video noise a few
   const STILL = 40;
+  const SPOT = 12; // ...or this many on each of two squares: a white pawn in a soft picture changes little
   const slowDevice = (navigator.hardwareConcurrency || 8) <= 4 || (navigator.deviceMemory || 8) <= 4;
   const follow = {
     board: null, region: null, box: null, timer: null, seq: 0, sent: null, prev: null, changedAt: 0,
@@ -283,19 +284,24 @@
     for (let i = 0, j = 0; j < rgb.length; i += 4, j += 3) { rgb[j] = d[i]; rgb[j + 1] = d[i + 1]; rgb[j + 2] = d[i + 2]; }
     return rgb;
   }
-  // How many pixels of the board itself changed. The margin around it does not count: a camera, a clock or a chat right
-  // next to the board never holds still, and every move would wait for it.
+  // How many pixels of the board itself changed (n), and on how many squares clearly so (spots). The margin around it
+  // does not count: a camera, a clock or a chat right next to the board never holds still, and every move would wait
+  // for it.
   function changed(a, b) {
     const [bx0, by0, bx1, by1] = (follow.box || [0, 0, 1, 1]).map((v) => Math.max(0, Math.min(1, v)) * REGION);
+    const on = new Uint16Array(64), kx = 8 / (bx1 - bx0), ky = 8 / (by1 - by0);
     let n = 0;
     for (let y = Math.ceil(by0); y < Math.floor(by1); y++) {
-      for (let j = (y * REGION + Math.ceil(bx0)) * 3, end = (y * REGION + Math.floor(bx1)) * 3; j < end; j += 3) {
+      const row = Math.min(7, Math.floor((y + 0.5 - by0) * ky)) * 8;
+      for (let x = Math.ceil(bx0), j = (y * REGION + x) * 3; x < Math.floor(bx1); x++, j += 3) {
         const d = (a[j] - b[j]) * 0.3 + (a[j + 1] - b[j + 1]) * 0.59 + (a[j + 2] - b[j + 2]) * 0.11;
-        if (d > 28 || d < -28) n++;
+        const g = a[j + 1] - b[j + 1]; // a premove being played: red turns to yellow, about as bright
+        if (d > 28 || d < -28 || g > 45 || g < -45) { n++; on[row + Math.min(7, Math.floor((x + 0.5 - bx0) * kx))]++; }
       }
     }
-    return n;
+    return { n, spots: on.reduce((k, c) => k + (c >= SPOT ? 1 : 0), 0) };
   }
+  const movedSince = (px, sent) => { const c = changed(px, sent); return c.n >= MOVED || c.spots > 1; };
 
   function expand(b, m) {
     const w = b[2] - b[0], h = b[3] - b[1];
@@ -362,9 +368,9 @@
     }
     follow.cost = follow.cost * 0.8 + (performance.now() - t0) * 0.2;
     const was = follow.prev;
-    const still = !!was && changed(px, was) <= STILL;
+    const still = !!was && changed(px, was).n <= STILL;
     follow.prev = px;
-    const moved = !follow.sent || changed(px, follow.sent) >= MOVED;
+    const moved = !follow.sent || movedSince(px, follow.sent);
     if (moved && !follow.changedAt) follow.changedAt = Date.now();
     // the move is over: send what the board shows now (a picture that never settles goes after a second anyway)
     if (moved && (still || Date.now() - follow.changedAt > 1000)) {
