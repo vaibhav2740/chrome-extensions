@@ -78,12 +78,12 @@ demo pages to photograph, double-click files for every shot, and `fields.html`: 
 **From January 2027** Google changes the Privacy tab (an "I do not collect any user data" choice, an "Other user data"
 type, and a privacy policy for everyone). Read any new question there before answering.
 
-**Package:** `npm test` (every suite must pass), then `npm run pack` → `../pawnshot-2.3.3.zip` (~35 MB). Upload it to
+**Package:** `npm test` (every suite must pass), then `npm run pack` → `../pawnshot-2.3.4.zip` (~35 MB). Upload it to
 replace the draft. New since 2.2.0: whose move it is from the first look (last-move colours, the players' clocks), Follow
 plays moves sooner and no longer says it is behind when it is not, and eval bar and panel follow Apple's guide for
 system experiences. 2.3.1: the panel no longer turns white on dark sites such as X. 2.3.2: a finished rated puzzle
 on chess.com can be analysed. 2.3.3: the engine runs on lichess's puzzle, game and analysis
-pages too (they isolate themselves, and Chrome refused the engine there).
+pages too (they isolate themselves, and Chrome refused the engine there). 2.3.4: new icon.
 
 **Store listing:**
 
@@ -152,6 +152,7 @@ way; Google leaves the declaration to you. Decide before submitting: switching l
 Ready in `store/` (redo them with `python3 scripts/store-art.py`): `icon-128.png` (also the package icon now:
 96 px of artwork with 16 px clear around it, as the store asks), `promo-small-440x280.png`,
 `promo-marquee-1400x560.png`. They show the Opera game just before Morphy's Qb8+.
+The pictures behind them are in `store/art/` (made with ChatGPT, without text or a position; the script adds those).
 
 **Screenshots** (5, 1280×800, no transparency). `scripts/store-shot.py` sizes the Chrome window, captures it at the
 exact size and adds a caption band over Chrome's tab bar:

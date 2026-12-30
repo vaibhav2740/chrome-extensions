@@ -52,7 +52,7 @@ def caption_band(img, text):
         c = tuple(round(from_[i] + (to[i] - from_[i]) * t) for i in range(3))
         for y in range(BAND):
             px[x, y] = c
-    icon = Image.open(os.path.join(ROOT, 'store', 'icon-art-128.png')).convert('RGBA').resize((52, 52), Image.LANCZOS)
+    icon = Image.open(os.path.join(ROOT, 'store', 'art', 'icon.png')).convert('RGBA').resize((52, 52), Image.LANCZOS)
     band.paste(icon, (24, (BAND - 52) // 2), icon)
     f = ImageFont.truetype(os.path.join(ROOT, 'store', 'fonts', 'Nunito.ttf'), 34)
     f.set_variation_by_name('ExtraBold')
