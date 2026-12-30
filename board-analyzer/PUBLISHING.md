@@ -69,6 +69,15 @@ next check. For testing features without a key, the settings page of an **unpack
 
 One-time developer registration fee: **$5** (done). Edge Add-ons is free to publish on.
 
+**Before you can submit:** 2-Step Verification on for the Google account, contact email verified, publisher name, and a
+physical address (asked of items that sell something). A new publisher may have two published extensions.
+
+**The short way:** `python3 scripts/release-folder.py ../../pawnshot-release` (any folder) builds the package, the artwork,
+demo pages to photograph, double-click files for every shot, and `fields.html`: each text below with a Copy button.
+
+**From January 2027** Google changes the Privacy tab (an "I do not collect any user data" choice, an "Other user data"
+type, and a privacy policy for everyone). Read any new question there before answering.
+
 **Package:** `npm test` (every suite must pass), then `npm run pack` → `../pawnshot-2.3.2.zip` (~35 MB). Upload it to
 replace the draft. New since 2.2.0: whose move it is from the first look (last-move colours, the players' clocks), Follow
 plays moves sooner and no longer says it is behind when it is not, and eval bar and panel follow Apple's guide for
@@ -146,33 +155,26 @@ Ready in `store/` (redo them with `python3 scripts/store-art.py`): `icon-128.png
 **Screenshots** (5, 1280×800, no transparency). `scripts/store-shot.py` sizes the Chrome window, captures it at the
 exact size and adds a caption band over Chrome's tab bar:
 
-1. Load the unpacked folder (the same code as the zip) and pin the icon. Use a **new Chrome window with one tab**
-   (other tabs' titles would show) and hide the bookmarks bar (Cmd+Shift+B).
-2. `python3 scripts/store-shot.py size` once, then set up each scene below and run its line. Chrome comes to the
-   front and the picture is taken 4 seconds later (`--delay 8` for more time).
-3. Never show your own licence key or email (the settings page shows the email once a key is active): take shot 5
-   on the free plan.
+1. Build the release folder (section 3) and double-click `Start server.command`. Its pages are our own: `demo.html` plays
+   Morphy's Opera game (made by `scripts/store-demo.py`) and stops by itself at two good positions, `article.html` has a
+   diagram to scan. No channel, face or stream of anybody else is in the advert.
+2. Make a **new Chrome profile** without an account, load the unpacked `extension` folder there and pin the icon: no other
+   tabs, email or licence key can show. Hide the bookmarks bar (Cmd+Shift+B).
+3. `Window size.command` once, then set up each scene and double-click its file. Chrome comes to the front and the picture
+   is taken 4 seconds later (`python3 scripts/store-shot.py <name> "<caption>" --delay 8` for more time).
 
-| # | Scene | Command |
+| # | Scene | File |
 |---|---|---|
-| 1 | A game video playing, panel open on the right, Follow on and a few moves in: move list, eval bar and best-move arrow visible | `python3 scripts/store-shot.py 1-follow "The board follows the video, move by move"` |
-| 2 | A page or picture with a board (an article, a puzzle image, a paused video), panel just after Snapshot with the lines showing | `python3 scripts/store-shot.py 2-snapshot "Scan any board: videos, screenshots, pictures"` |
-| 3 | Only the eval bar, docked beside the board in the playing video | `python3 scripts/store-shot.py 3-bar "Just the eval bar, beside any stream"` |
-| 4 | A lichess or chess.com game against a person, in progress, with the panel showing "Game in progress" | `python3 scripts/store-shot.py 4-fairplay "Fair play: off during live games"` |
-| 5 | The settings page (••• → gear), Free vs Premium | `python3 scripts/store-shot.py 5-plans "Free to use. Pay once for unlimited Follow"` |
-
-Which video: someone else's channel and face in your advert can get the listing reported. The clean way is your own:
-open a famous game on lichess, step through it with → while recording the screen (Cmd+Shift+5), with a few quick
-moves in a row, and upload it to YouTube. That video also proves Follow on fast moves.
+| 1 | `demo.html`, Follow on, "Play to move 15": move list, eval bar and the best move Qb8+ | `Shot 1-follow` |
+| 2 | `article.html`, panel after Snapshot with the lines showing | `Shot 2-snapshot` |
+| 3 | `demo.html`, Follow on, "Play to move 8", then only the eval bar, docked beside the board | `Shot 3-bar` |
+| 4 | https://lichess.org/training, not signed in: "Puzzle in progress" (no need to play a real game for it) | `Shot 4-fairplay` |
+| 5 | ••• → ★ Premium: what Premium adds (not the settings page: an unpacked copy shows its developer switch there) | `Shot 5-plans` |
 
 **Demo video** (worth doing: it is the most convincing thing on the page). 30–60 s, uploaded to YouTube as Public,
-then the link goes in "Global promo video". `python3 scripts/store-shot.py video 60` records the same window (with
-clicks shown) to `store/demo.mov`; Cmd+Shift+5 works too. A running order:
-1. A chess video playing; click the Pawnshot icon, the panel appears (0–5 s).
-2. Snapshot: the position and the best move appear (5–10 s).
-3. Follow on: moves arrive with the video, including a quick run (10–35 s).
-4. ← to look back, → to catch up; shrink it to the eval bar (35–45 s).
-5. A chess.com game against a person: "Game in progress" (45–55 s). A bot game does not lock.
+then the link goes in "Global promo video". `Record video.command` records the same window for 60 seconds (with clicks
+shown) to `upload/demo.mov`; Cmd+Shift+5 works too. On `demo.html`, with the panel open: click Follow video, Play all, wait
+for the quick run of moves (at 20 s) to go by, then shrink the panel to the eval bar.
 
 ## 6. How Pawnshot competes, and after publishing
 
