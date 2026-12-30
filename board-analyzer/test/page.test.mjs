@@ -111,4 +111,23 @@ console.log("2. keeping step");
   const f0 = fen(); await show(new Chess().fen());
   check("a late answer after Follow is off changes nothing", fen() === f0 && $("live").hidden);
 }
+console.log("3. a rated puzzle: locked until it is finished, then of use at once");
+{
+  const P = await bootPanel({ page: { site: "chesscom", locked: true, kind: "puzzle", reason: "Rated puzzles are yours to solve.", board: true } });
+  const { $, tell, last, count } = P;
+  await sleep(20);
+  check("locked while it is being solved, and nothing is read", !$("lock").hidden && $("lockTitle").textContent === "Puzzle in progress" && count("snapshot") === 0 && !$("auto").checked);
+  tell({ type: "page", site: "chesscom", locked: false, kind: null, reason: "", board: true, video: false });
+  await sleep(60);
+  check("solved: the lock lifts and the board on the page is followed", $("lock").hidden && $("auto").checked && count("snapshot") > 0 && /puzzle is finished/.test($("status").textContent), $("status").textContent);
+  const show = async (f) => { const n = count("snapshot"); for (let i = 0; i < 200 && count("snapshot") === n; i++) await sleep(5); tell({ type: "snapshot", fen: f, src: "chess.com game", auto: true, id: last("snapshot").id }); await sleep(15); };
+  await show("5R1k/6pp/8/8/8/8/8/7K b - - 0 1");
+  check("the final position is there (Rf8, mate)", $("bestMove").textContent === "Checkmate", $("bestMove").textContent);
+  await show("7k/6pp/8/8/8/8/8/5R1K w - - 0 1");
+  check("stepping back on the page shows the puzzle, ready to be analysed", $("fen").value.startsWith("7k/6pp/8/8/8/8/8/5R1K w"), $("fen").value);
+  tell({ type: "page", site: "chesscom", locked: true, kind: "puzzle", reason: "x", board: true, video: false });
+  await sleep(20);
+  check("the next puzzle locks it again and Follow stops", !$("lock").hidden && !$("auto").checked && $("bestMove").textContent === "—");
+  P.w.close();
+}
 done("PAGE FOLLOW");

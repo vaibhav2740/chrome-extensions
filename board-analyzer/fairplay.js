@@ -32,8 +32,38 @@
   ];
   const FINISHED = /^(1-0|0-1|1\/2-1\/2|½-½)$/;
 
+  // A rated puzzle that is finished, solved or failed: its rating is settled, and chess.com offers its own analysis.
+  // (Not Rush or Battle, where the next puzzle follows at once.) Read from what the person sees, since the class names
+  // are chess.com's to change: the heading says "Solved" or "Incorrect", and neither "White to move" nor the Hint
+  // button is there any more. The words are English: in another language it stays locked, as it does when in doubt.
+  const CC_PUZZLE_ONE = /^\/puzzles(\/(rated|training)(\/.*)?)?\/?$/i;
+  const PUZZLE_DONE = /^(puzzle )?(solved|incorrect|failed)[.!]?$/i;
+  const PUZZLE_ON = /^((white|black) to move|hint)[.!]?$/i;
+  const seen = (el) => {
+    if (typeof el.checkVisibility === 'function') return el.checkVisibility({ visibilityProperty: true });
+    const win = el.ownerDocument.defaultView;
+    for (let e = el; e; e = e.parentElement) { const s = win.getComputedStyle(e); if (s.display === 'none' || s.visibility === 'hidden') return false; }
+    return true;
+  };
+  function puzzleFinished(doc) {
+    let done = false;
+    const walk = doc.createTreeWalker(doc.body || doc.documentElement, 4 /* text */);
+    for (let n = walk.nextNode(); n; n = walk.nextNode()) {
+      const text = n.nodeValue.length < 60 ? n.nodeValue.trim() : '';
+      const on = PUZZLE_ON.test(text);
+      if (!on && (done || !PUZZLE_DONE.test(text))) continue;
+      if (!n.parentElement || !seen(n.parentElement)) continue;
+      if (on) return false;
+      done = true;
+    }
+    return done && ![...doc.querySelectorAll('button[aria-label="Hint" i]')].some(seen);
+  }
+
   function chesscom(path, doc, game) {
-    if (CC_PUZZLE.test(path)) return CC_PUZZLE_OPEN.test(path) ? null : 'puzzle';
+    if (CC_PUZZLE.test(path)) {
+      if (CC_PUZZLE_OPEN.test(path)) return null;
+      return CC_PUZZLE_ONE.test(path) && puzzleFinished(doc) ? null : 'puzzle';
+    }
     if (!CC_PLAY.test(path) || CC_BOT.test(path)) return null;
     if (game) {
       if (game.over === true || FINISHED.test(String(game.result || ''))) return null;
@@ -68,7 +98,7 @@
 
   const REASON = {
     game: 'Pawnshot is off while you play another person. It comes back by itself when the game ends. Games against the computer are fine.',
-    puzzle: 'Rated puzzles are yours to solve. Pawnshot comes back when you leave this page.',
+    puzzle: 'Rated puzzles are yours to solve. Pawnshot comes back by itself once this one is finished.',
   };
 
   const siteOf = (loc) => {

@@ -40,6 +40,21 @@ check("chess.com unrated practice puzzles are open", ["https://www.chess.com/puz
 check("chess.com finished game (result shown, no clock running) is open", !fp("https://www.chess.com/game/live/123456", '<div class="game-over-modal-content">You won</div>').locked);
 check("a running clock wins over an old game-over dialog", fp("https://www.chess.com/game/live/2", '<div class="game-over-modal-content"></div><div class="clock-component clock-player-turn"></div>').locked);
 check("chess.com rated puzzles and Puzzle Rush are locked", fp("https://www.chess.com/puzzles/rated").locked && fp("https://www.chess.com/puzzles/rush").kind === "puzzle");
+{
+  // the side panel as it reads on chess.com (from screenshots): before, and once it is finished
+  const rated = "https://www.chess.com/puzzles/rated";
+  const on = '<div><div><span>White to move</span><p>In this puzzle, it’s your turn as white.</p></div><div>0</div><button><span class="i"></span><span>Hint</span></button><button aria-label="Next Move"></button></div>';
+  const end = (word) => `<div><div><svg></svg><span> ${word} </span><p>Very good!</p></div><div>10 <b>+10</b></div><button aria-label="Retry"></button><button aria-label="Next"></button></div>`;
+  check("a rated puzzle being solved is locked", fp(rated, on).kind === "puzzle" && fp(`${rated}/123`, on).locked && fp("https://www.chess.com/puzzles", on).locked);
+  check("once it says Solved it is open", !fp(rated, end("Solved")).locked && !fp(`${rated}/123`, end("Solved")).locked && !fp("https://www.chess.com/puzzles", end("Solved")).locked);
+  check("...and once it is failed: its rating is settled too", !fp(rated, end("Incorrect")).locked && !fp(rated, end("Puzzle failed")).locked);
+  check("the next puzzle locks it again, even with the old word still about", fp(rated, end("Solved") + on).locked && fp(rated, on + end("Solved")).locked && fp(rated, end("Solved") + '<button aria-label="Hint"></button>').locked);
+  check("a right move on the way is not the end", fp(rated, end("Correct")).locked && fp(rated, end("Best move")).locked);
+  check("nor is the word inside a sentence, or one that cannot be seen", fp(rated, "<p>Puzzles solved today: 5</p><p>You solved it</p>").locked && fp(rated, `<div style="display:none">${end("Solved")}</div>`).locked && fp(rated, `<div style="visibility:hidden">${end("Solved")}</div>`).locked);
+  check("something hidden does not keep it locked", !fp(rated, `<div style="display:none">${on}</div>${end("Solved")}`).locked);
+  check("Puzzle Rush and Battle stay locked throughout", ["rush", "rush/abc", "battle"].every((m) => fp(`https://www.chess.com/puzzles/${m}`, end("Solved")).locked));
+  check("and the word does nothing for a game against a person", fp("https://www.chess.com/game/live/1", end("Solved")).locked);
+}
 check("chess.com analysis, game review, lessons, articles and the archive are open",
   ["https://www.chess.com/analysis", "https://www.chess.com/analysis/game/live/123?tab=review", "https://www.chess.com/lessons/x", "https://www.chess.com/article/view/x", "https://www.chess.com/games/archive"].every((u) => !fp(u).locked));
 check("chesskid.com follows the same rules", fp("https://www.chesskid.com/play").locked && !fp("https://www.chesskid.com/analysis").locked);

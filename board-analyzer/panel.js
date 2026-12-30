@@ -346,7 +346,7 @@ function shortScore(l) { // at most four characters: it stands in a bar 20 px wi
 }
 
 function barState() {
-  if (page.locked) return { state: 'locked', text: 'Off during the game' };
+  if (page.locked) return { state: 'locked', text: page.kind === 'puzzle' ? 'Off until the puzzle is finished' : 'Off during the game' };
   if (follow.mode === 'video') {
     if (follow.state === 'start') return { state: 'busy', text: 'Finding the board…' };
     if (follow.state === 'seek') return { state: 'wait', text: 'No board on screen. Watching for it.' };
@@ -593,7 +593,7 @@ $('noteClose').onclick = () => {
 
 const LOCKABLE = ['snap', 'editBtn', 'pictureBtn', 'auto', 'undo', 'redo', 'flip', 'fen', 'go', 'openLichess', 'openChesscom', 'copyFen', 'turnBtn', 'depthMax', 'multipv', 'moreBtn'];
 
-function applyLock() {
+function applyLock(was = null) { // was: what it was locked for
   const on = !!page.locked;
   document.body.classList.toggle('locked', on);
   $('lock').hidden = !on;
@@ -611,9 +611,16 @@ function applyLock() {
     sel = null;
     setStatus('');
   } else if (wasLocked) {
-    setStatus('The game is over: Pawnshot is back on. Press Snapshot to read the final position.');
     autoTried = false;
-    analyse();
+    if (was === 'puzzle' && page.board && !barMode) {
+      // what people want now is to see why: keep in step with the page's board, also while they step back through it
+      $('auto').checked = true;
+      $('auto').onchange();
+      setStatus('The puzzle is finished: Pawnshot is back on and follows the board. Step back on the page to look at earlier moves.');
+    } else {
+      setStatus(was === 'puzzle' ? 'The puzzle is finished: Pawnshot is back on.' : 'The game is over: Pawnshot is back on. Press Snapshot to read the final position.');
+      analyse();
+    }
   }
   wasLocked = on;
   renderAnalysis();
@@ -745,7 +752,7 @@ function onPage(info) {
   const lockChanged = !!info.locked !== !!page.locked || (info.locked && info.reason !== page.reason);
   page = { site: info.site || null, locked: !!info.locked, kind: info.kind || null, reason: info.reason || '', board: !!info.board, video: !!info.video };
   if (page.board !== had.board || page.video !== had.video) autoTried = false;
-  if (lockChanged) applyLock(); else updateFollowChip();
+  if (lockChanged) applyLock(had.kind); else updateFollowChip();
   // A stream that is buffering or changing quality has no picture for a moment: only a video that stays away ends
   // Follow.
   clearTimeout(videoGone);

@@ -69,10 +69,11 @@ next check. For testing features without a key, the settings page of an **unpack
 
 One-time developer registration fee: **$5** (done). Edge Add-ons is free to publish on.
 
-**Package:** `npm test` (every suite must pass), then `npm run pack` → `../pawnshot-2.3.1.zip` (~35 MB). Upload it to
+**Package:** `npm test` (every suite must pass), then `npm run pack` → `../pawnshot-2.3.2.zip` (~35 MB). Upload it to
 replace the draft. New since 2.2.0: whose move it is from the first look (last-move colours, the players' clocks), Follow
 plays moves sooner and no longer says it is behind when it is not, and eval bar and panel follow Apple's guide for
-system experiences. 2.3.1: the panel no longer turns white on dark sites such as X.
+system experiences. 2.3.1: the panel no longer turns white on dark sites such as X. 2.3.2: a finished rated puzzle
+on chess.com can be analysed.
 
 **Store listing:**
 
@@ -209,6 +210,9 @@ These can only be checked in a real browser, which I don't drive for you:
   and Snapshot must do nothing. When the game ends the lock should lift within two seconds, and stay off in game
   review. A game against a bot must not lock at all. Also check lichess: an ongoing game against a person, one against
   Stockfish (not locked), a finished one, /analysis, a puzzle (locked until solved).
+- **Rated puzzle** on chess.com: locked while you solve it. Within two seconds of "Solved" the panel should come back,
+  showing the board; step back with chess.com's arrows and the best move should appear. The next puzzle locks it again.
+  Try one you get wrong as well: if it stays locked then, send me a screenshot.
 - **Video frames** on YouTube: Snapshot on a paused chess video should not blink the panel. On a site that forbids
   reading its video it falls back to a screenshot.
 - **Follow video, normal speed**: a few minutes on a game-analysis video. Watch the moves arrive; going back in the

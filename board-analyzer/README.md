@@ -85,7 +85,7 @@ On synthetic test boards (5 piece sets, highlights, arrows, noise, a box found 3
 ## Fair play
 Engine help against another person is cheating on every chess site ([chess.com's fair-play policy](https://www.chess.com/legal/fair-play)). Pawnshot locks itself, and every way of reading the board (page, video, screen, Follow), while:
 - a game against another person is in progress on chess.com or chesskid.com (play, live, daily, variants pages) or on lichess and lichess-like sites, your own or one you are watching;
-- a rated puzzle is open (chess.com rated puzzles, Rush and Battle; lichess training until it is solved, Streak, Storm and Racer).
+- a rated puzzle is being solved (chess.com rated puzzles and lichess training until the puzzle is finished; Rush, Battle, Streak, Storm and Racer throughout). When it is finished the lock lifts within two seconds and the panel follows the page's board, so stepping back shows what the engine thinks of each move. On chess.com this is read from the words on the page ("Solved", "Incorrect", and no "White to move" or Hint any more), so with chess.com in another language it stays locked.
 
 It stays open for games against the computer (chess.com bots and coach, lichess's Stockfish), finished games, game review, analysis boards, lessons, practice puzzles and broadcasts.
 
