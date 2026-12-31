@@ -78,13 +78,15 @@ demo pages to photograph, double-click files for every shot, and `fields.html`: 
 **From January 2027** Google changes the Privacy tab (an "I do not collect any user data" choice, an "Other user data"
 type, and a privacy policy for everyone). Read any new question there before answering.
 
-**Package:** `npm test` (every suite must pass), then `npm run pack` → `../pawnshot-2.4.0.zip` (~35 MB). Upload it to
-replace the draft. New since 2.2.0: whose move it is from the first look (last-move colours, the players' clocks), Follow
+**Package:** `npm test` (every suite must pass), then `npm run pack` → `../pawnshot-2.4.1.zip` (~35 MB). Upload it to
+the item (Package → Upload new package) and submit it for review again; the version must be higher than the live one
+(2.3.4 has been live since December 2026). New since 2.2.0: whose move it is from the first look (last-move colours, the players' clocks), Follow
 plays moves sooner and no longer says it is behind when it is not, and eval bar and panel follow Apple's guide for
 system experiences. 2.3.1: the panel no longer turns white on dark sites such as X. 2.3.2: a finished rated puzzle
 on chess.com can be analysed. 2.3.3: the engine runs on lichess's puzzle, game and analysis
 pages too (they isolate themselves, and Chrome refused the engine there). 2.3.4: new icon. 2.4.0: premoves and
 pieces held ready are not taken for moves, so the other side's move no longer waits for them.
+2.4.1: new settings and welcome page.
 
 **Store listing:**
 

@@ -4,129 +4,142 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Pawnshot settings</title>
+  <link rel="icon" href="icons/32.png">
   <link rel="stylesheet" href="options.css">
 </head>
 <body>
   <header class="top">
-    <img src="icons/96.png" alt="" width="44" height="44">
-    <div>
-      <h1>Pawnshot</h1>
-      <p class="sub">Chess board scanner and analysis board · <span id="version"></span></p>
+    <div class="wrap">
+      <a class="brand" href="#" aria-label="Pawnshot, top of the page"><img src="icons/96.png" alt="" width="36" height="36"><span>Pawnshot</span></a>
+      <nav aria-label="Sections">
+        <a href="#premium">Plan</a>
+        <a href="#look">Look</a>
+        <a href="#analysis">Analysis</a>
+        <a href="#fairplay">Fair play</a>
+        <a href="#privacy">Privacy</a>
+      </nav>
+      <span id="planBadge" class="badge">Free</span>
     </div>
   </header>
 
-  <main>
-    <section id="welcome" class="card welcome" hidden>
-      <h2>Pawnshot is installed</h2>
-      <ol class="steps">
-        <li><b>Pin it.</b> Click the puzzle-piece icon next to the address bar and pin Pawnshot, so it is one click away.</li>
-        <li><b>Open it on any page.</b> Click the Pawnshot icon, or press <kbd id="shortcut">Alt+Shift+A</kbd>. Click again to hide it.</li>
-        <li><b>Press Snapshot.</b> It reads the board from chess.com and lichess, from a YouTube (or any) video, or from the screen, and shows the best move, the evaluation and the main lines.</li>
-        <li><b>Play through ideas.</b> Drag pieces on the panel board, step back and forth with ← and →, or open the position on Lichess or Chess.com.</li>
-      </ol>
-      <p class="fine">Pawnshot switches itself off while a game is being played on chess.com or lichess. It is made for learning: videos, books, reviews and your finished games.</p>
+  <main class="wrap">
+    <section id="welcome" class="welcome" hidden>
+      <div class="intro">
+        <h1>Pawnshot is ready</h1>
+        <p class="lead">See the best move for any chess board on your screen.</p>
+        <ol class="steps">
+          <li id="pinStep"><b>Pin it to the toolbar</b><span>Click the puzzle piece beside the address bar, then the pin next to Pawnshot.</span></li>
+          <li><b>Open it over a chess board</b><span>A video, chess.com, lichess or a picture. Click the icon or press <kbd id="shortcut">Alt+Shift+A</kbd>.</span></li>
+          <li><b>Press Snapshot, or Follow video</b><span>Snapshot reads the board once. Follow video keeps up move by move.</span></li>
+        </ol>
+        <a id="tryBtn" class="btn main" target="_blank" rel="noopener noreferrer">Try it on this position</a>
+      </div>
+      <figure class="shot" aria-label="A chess board with the best move, queen to b8, drawn on it: mate in two">
+        <div class="screen">
+          <div class="bar" aria-hidden="true"><i></i></div>
+          <div id="sample" class="sample" aria-hidden="true"></div>
+        </div>
+        <figcaption><b>Qb8+</b><span>White mates in 2</span><em>M2</em></figcaption>
+      </figure>
     </section>
 
-    <section id="premium" class="card">
-      <div class="card-head">
-        <h2>Plan</h2>
-        <span id="planBadge" class="badge">Free</span>
-      </div>
-      <div class="compare">
-        <div class="col">
-          <h3>Free</h3>
-          <ul>
-            <li>Analysis board with Stockfish 19, on your device</li>
-            <li>Reads chess.com and lichess boards</li>
-            <li>Unlimited scans from videos, screenshots and pictures</li>
-            <li>Follow a chess.com or lichess board</li>
-            <li>Follow a video: 10 minutes a day</li>
-            <li>Depth 20, 3 lines</li>
-            <li>Edit positions, FEN, open on Lichess or Chess.com</li>
-          </ul>
-        </div>
-        <div class="col gold-col">
-          <h3>Premium</h3>
-          <ul>
-            <li>Everything in Free</li>
-            <li><b>Follow videos without a limit:</b> the board keeps up move by move, even in blitz</li>
-            <li>Depth 30, up to 5 lines</li>
-            <li>Four more board colours</li>
-            <li>Supports a one-person project</li>
-          </ul>
-        </div>
+    <h1 id="title" class="page-title">Settings</h1>
+
+    <section id="premium" class="plan">
+      <div class="card table">
+        <h2>What you get</h2>
+        <table>
+          <thead><tr><th scope="col"><span class="sr">Feature</span></th><th scope="col">Free</th><th scope="col" class="p">Premium</th></tr></thead>
+          <tbody>
+            <tr class="key"><th scope="row">Follow a video, move by move</th><td>10 min a day</td><td class="p">No limit</td></tr>
+            <tr><th scope="row">Search depth</th><td>20</td><td class="p">30</td></tr>
+            <tr><th scope="row">Best lines shown</th><td>3</td><td class="p">5</td></tr>
+            <tr><th scope="row">Board colours</th><td>2</td><td class="p">6</td></tr>
+            <tr><th scope="row">Scans of videos, screenshots and pictures</th><td>No limit</td><td class="p">No limit</td></tr>
+            <tr><th scope="row">Read and follow chess.com and lichess boards</th><td class="yes">Yes</td><td class="p yes">Yes</td></tr>
+            <tr><th scope="row">Stockfish 19 on your device</th><td class="yes">Yes</td><td class="p yes">Yes</td></tr>
+            <tr><th scope="row">Edit positions, open on Lichess or Chess.com</th><td class="yes">Yes</td><td class="p yes">Yes</td></tr>
+          </tbody>
+        </table>
       </div>
 
-      <div id="buyBox">
-        <p id="saleNote" class="fine"></p>
-        <a id="buyBtn" class="btn gold" target="_blank" rel="noopener noreferrer" hidden>Get Premium</a>
-        <form id="keyForm" class="keyrow" hidden>
-          <input id="keyInput" type="text" placeholder="Paste your license key" autocomplete="off" spellcheck="false" aria-label="License key">
-          <button id="activateBtn" class="btn" type="submit">Activate</button>
-        </form>
+      <div class="card offer">
+        <div id="buyBox">
+          <h2>Pawnshot Premium</h2>
+          <p id="price" class="price" hidden><b></b><span></span></p>
+          <p id="saleNote" class="note"></p>
+          <a id="buyBtn" class="btn gold" target="_blank" rel="noopener noreferrer" hidden>Get Premium</a>
+          <form id="keyForm" class="keyrow" hidden>
+            <label for="keyInput">Have a license key?</label>
+            <div>
+              <input id="keyInput" type="text" placeholder="Paste it here" autocomplete="off" spellcheck="false">
+              <button id="activateBtn" class="btn" type="submit">Activate</button>
+            </div>
+          </form>
+        </div>
+        <div id="activeBox" hidden>
+          <h2>Premium is on</h2>
+          <p id="activeText" class="note"></p>
+          <button id="deactivateBtn" class="btn" type="button">Remove the key from this browser</button>
+        </div>
         <p id="keyMsg" class="msg" role="status"></p>
-      </div>
-      <div id="activeBox" hidden>
-        <p id="activeText"></p>
-        <button id="deactivateBtn" class="btn ghost" type="button">Remove the key from this browser</button>
-      </div>
-      <div id="devBox" class="dev" hidden>
-        <label><input type="checkbox" id="devPremium"> Developer: turn on Premium in this unpacked copy (testing only, never in a store install)</label>
+        <div id="devBox" class="dev" hidden>
+          <label><input type="checkbox" id="devPremium"> Developer: turn on Premium in this unpacked copy (testing only, never in a store install)</label>
+        </div>
       </div>
     </section>
 
-    <section class="card">
+    <section id="look" class="card">
       <h2>Look</h2>
-      <div class="field">
-        <label for="glass">Panel style</label>
-        <select id="glass">
-          <option value="auto">Auto (Basic on slow devices)</option>
-          <option value="on">Glass (blurred, see-through)</option>
-          <option value="off">Basic (solid, lightest)</option>
-        </select>
+      <div class="row tall">
+        <div class="label" id="themesLabel"><b>Board colours</b></div>
+        <div id="themes" class="themes" role="radiogroup" aria-labelledby="themesLabel"></div>
       </div>
-      <div class="field">
-        <span class="label">Board colours</span>
-        <div id="themes" class="themes" role="radiogroup" aria-label="Board colours"></div>
+      <div class="row">
+        <div class="label" id="glassLabel"><b>Panel style</b><span id="glassHint"></span></div>
+        <div id="glass" class="seg" role="radiogroup" aria-labelledby="glassLabel"></div>
       </div>
-      <div class="field">
-        <label class="check"><input type="checkbox" id="compact"> Start in the compact view</label>
+      <div class="row">
+        <label class="label" for="compact"><b>Start in the compact view</b><span>A smaller panel: the board, the best move and the score.</span></label>
+        <input type="checkbox" id="compact" class="switch" role="switch">
       </div>
     </section>
 
-    <section class="card">
+    <section id="analysis" class="card">
       <h2>Analysis</h2>
-      <div class="field">
-        <label for="depth">Search depth</label>
-        <input id="depth" type="number" min="8" max="30">
-        <span class="hint" id="depthHint"></span>
+      <div class="row">
+        <label class="label" for="depth"><b>Search depth</b><span id="depthHint"></span></label>
+        <div class="slide"><input id="depth" type="range" min="8" max="30" step="1"><output id="depthOut" for="depth"></output></div>
       </div>
-      <div class="field">
-        <label for="lines">Lines shown</label>
-        <select id="lines"><option>1</option><option>2</option><option>3</option><option>4</option><option>5</option></select>
+      <div class="row">
+        <div class="label" id="linesLabel"><b>Best lines shown</b><span id="linesHint"></span></div>
+        <div id="lines" class="seg" role="radiogroup" aria-labelledby="linesLabel"></div>
       </div>
-      <div class="field">
-        <span class="label">Keyboard shortcut</span>
-        <button id="shortcutBtn" class="btn ghost" type="button">Change it in Chrome</button>
+      <div class="row">
+        <div class="label"><b>Keyboard shortcut</b><span>Opens and hides Pawnshot. Chrome keeps this setting.</span></div>
+        <div class="keys"><kbd id="shortcut2">Alt+Shift+A</kbd><button id="shortcutBtn" class="btn" type="button">Change in Chrome</button></div>
       </div>
     </section>
 
-    <section class="card">
-      <h2>Fair play</h2>
-      <p>Using an engine in a game against another person is cheating, and chess.com and lichess close accounts for it. Pawnshot locks itself on chess.com, chesskid.com and lichess while such a game or a rated puzzle is in progress on the tab, and every way of reading the board (the page, a video, a screenshot) is refused there. It unlocks by itself when the game is over. Games against the computer, game review and analysis boards are always open.</p>
-    </section>
-
-    <section class="card">
-      <h2>Privacy</h2>
-      <p>Pawnshot does not collect, store or send anything about you or the pages you visit. Pictures of boards are read on your device and are never uploaded. Settings stay in your browser.</p>
-      <p>If you buy Premium, your license key is checked with the shop that sold it (about once a week). Nothing else is sent. <a href="https://github.com/vaibhav2740/chrome-extensions/blob/main/board-analyzer/PRIVACY.md" target="_blank" rel="noopener noreferrer">Privacy policy</a></p>
-    </section>
-
-    <section class="card">
-      <h2>About</h2>
-      <p class="fine">Pawnshot is free software (GPL-3.0). It uses <a href="https://stockfishchess.org" target="_blank" rel="noopener noreferrer">Stockfish</a> (GPL-3.0), the <a href="https://github.com/mdicio/chessimg2pos" target="_blank" rel="noopener noreferrer">chessimg2pos</a> board reader (MIT), ONNX Runtime Web (MIT) and the cburnett pieces. Source code: <a href="https://github.com/vaibhav2740/chrome-extensions/tree/main/board-analyzer" target="_blank" rel="noopener noreferrer">github.com/vaibhav2740/chrome-extensions</a>.</p>
-    </section>
+    <div class="pair">
+      <section id="fairplay" class="text">
+        <h2>Fair play</h2>
+        <p>Using an engine in a game against another person is cheating, and chess.com and lichess close accounts for it.</p>
+        <p>Pawnshot locks itself on chess.com, chesskid.com and lichess while such a game or a rated puzzle is in progress on the tab. Every way of reading the board is refused there: the page, a video, a screenshot. It unlocks by itself when the game is over.</p>
+        <p>Games against the computer, game review and analysis boards are always open.</p>
+      </section>
+      <section id="privacy" class="text">
+        <h2>Privacy</h2>
+        <p>Pawnshot does not collect, store or send anything about you or the pages you visit. Pictures of boards are read on your device and are never uploaded. Settings stay in your browser.</p>
+        <p>If you buy Premium, your license key is checked with the shop that sold it, about once a week. Nothing else is sent. <a href="https://github.com/vaibhav2740/chrome-extensions/blob/main/board-analyzer/PRIVACY.md" target="_blank" rel="noopener noreferrer">Privacy policy</a></p>
+      </section>
+    </div>
   </main>
+
+  <footer class="wrap">
+    <p><span id="version"></span>Free software (GPL-3.0). <a href="https://github.com/vaibhav2740/chrome-extensions/tree/main/board-analyzer" target="_blank" rel="noopener noreferrer">Source code</a></p>
+    <p>Uses <a href="https://stockfishchess.org" target="_blank" rel="noopener noreferrer">Stockfish</a> (GPL-3.0), the <a href="https://github.com/mdicio/chessimg2pos" target="_blank" rel="noopener noreferrer">chessimg2pos</a> board reader (MIT), ONNX Runtime Web (MIT), the cburnett pieces and the Nunito font (OFL). Not affiliated with chess.com, lichess or YouTube.</p>
+  </footer>
 
   <script type="module" src="options.js"></script>
 </body>
