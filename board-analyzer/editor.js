@@ -6,7 +6,6 @@ import { Chess } from './lib/chess.js';
 import { gridToPlacement } from './scanner/core.js';
 import { drawBoard, pieceName, pieceSrc, squareFromPoint, squarePos, startGhost } from './board-view.js';
 
-const PIECES = [...'KQRBNPkqrbnp'];
 const RIGHTS = ['K', 'Q', 'k', 'q'];
 const clone = (g) => g.map((r) => [...r]);
 
@@ -73,32 +72,47 @@ export function createEditor({ $, onDone, onCancel, onChange = () => {} }) {
     });
   }
 
-  function renderPalette() {
+  // Keep the controls mounted so choosing a tool preserves keyboard focus.
+  function selectTool(key) {
+    tool = key;
+    sel = null;
+    for (const btn of $('ePalette').children) {
+      const selected = btn.dataset.tool === tool;
+      btn.classList.toggle('on', selected);
+      btn.setAttribute('aria-pressed', String(selected));
+    }
+  }
+
+  function buildPalette() {
     const p = $('ePalette');
-    p.textContent = '';
     const add = (key, title, content) => {
       const btn = document.createElement('button');
       btn.type = 'button';
-      btn.className = 'tool' + (tool === key ? ' on' : '');
+      btn.className = 'tool';
       btn.dataset.tool = key;
       btn.title = title;
       btn.setAttribute('aria-label', title);
-      btn.setAttribute('aria-pressed', tool === key ? 'true' : 'false');
       if (typeof content === 'string') btn.innerHTML = content; else btn.appendChild(content);
-      btn.onclick = () => { tool = key; sel = null; renderAll(); };
+      btn.onclick = () => { selectTool(key); render(); };
       p.appendChild(btn);
+      return btn;
+    };
+    const addPieces = (letters) => {
+      for (const ch of letters) {
+        const img = document.createElement('img');
+        img.src = pieceSrc(ch);
+        img.alt = '';
+        img.draggable = false;
+        const btn = add(ch, 'Place a ' + pieceName(ch).toLowerCase(), img);
+        if (ch === ch.toLowerCase()) btn.classList.add('black');
+      }
     };
     add('move', 'Move pieces (drag one off the board to remove it)',
       '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 1.5 5.6 3.9h1.6v3.3H3.9V5.6L1.5 8l2.4 2.4V8.8h3.3v3.3H5.6L8 14.5l2.4-2.4H8.8V8.8h3.3v1.6L14.5 8l-2.4-2.4v1.6H8.8V3.9h1.6L8 1.5z"/></svg>');
-    for (const ch of PIECES) {
-      const img = document.createElement('img');
-      img.src = pieceSrc(ch);
-      img.alt = '';
-      img.draggable = false;
-      add(ch, 'Place a ' + pieceName(ch).toLowerCase(), img);
-    }
+    addPieces('KQRBNP');
     add('erase', 'Erase a piece',
-      '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4.2 3 8 6.8 11.8 3 13 4.2 9.2 8l3.8 3.8-1.2 1.2L8 9.2 4.2 13 3 11.8 6.8 8 3 4.2z"/></svg>');
+      '<svg viewBox="0 0 20 20" class="ln" aria-hidden="true"><path d="M11.7 2.6a1.5 1.5 0 0 1 2.1 0l3.6 3.6a1.5 1.5 0 0 1 0 2.1l-8.6 8.6h-3L2.6 13.7a1.5 1.5 0 0 1 0-2.1zM6.5 7.7l5.8 5.8M7.8 16.9h9.5"/></svg>');
+    addPieces('kqrbnp');
   }
 
   function syncControls() {
@@ -122,12 +136,12 @@ export function createEditor({ $, onDone, onCancel, onChange = () => {} }) {
       note.textContent = `${weak.size} outlined square${weak.size > 1 ? 's' : ''} may be wrong. Fix them, then press Done.`;
       note.classList.add('warn');
     } else {
-      note.textContent = 'Drag pieces, or pick one below and tap squares.';
+      note.textContent = 'Drag a piece or select one to place it.';
     }
     onChange();
   }
 
-  function renderAll() { render(); renderPalette(); syncControls(); }
+  function renderAll() { render(); syncControls(); }
 
   function open(spec) {
     grid = clone(spec.grid);
@@ -135,8 +149,8 @@ export function createEditor({ $, onDone, onCancel, onChange = () => {} }) {
     turn = spec.turn === 'b' ? 'b' : 'w';
     castle = { K: false, Q: false, k: false, q: false, ...(spec.castle || {}) };
     weak = new Set(spec.weak || []);
-    tool = 'move';
-    sel = null;
+    if (!$('ePalette').childElementCount) buildPalette();
+    selectTool('move');
     active = true;
     document.body.classList.add('editing');
     renderAll();

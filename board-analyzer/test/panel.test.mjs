@@ -271,6 +271,10 @@ console.log("   order and amount");
   check("corners are concentric with the 32 px shell (radius = 32 - padding), full and compact", px(/#board \{[^}]*border-radius: (\d+)px/) === 32 - px(/body \{[^}]*padding: \d+px (\d+)px/) && px(/body\.compact #board[^{]*\{ border-radius: (\d+)px/) === 32 - px(/body\.compact \{[^}]*padding: \d+px (\d+)px/));
   check("room for the engine lines is kept while they are missing (the panel does not jump at every move)", w.document.body.style.getPropertyValue("--lines") === $("multipv").value && /#lines \{[^}]*min-height: calc\(var\(--lines/.test(css));
   check("the squares are whole pixels (40 and 31), so the pieces are sharp", px(/#boardWrap \{[^}]*width: (\d+)px/) % 8 === 0 && px(/body\.compact #boardWrap \{ width: (\d+)px/) % 8 === 0);
+  check("the editor reclaims the bar space with centered 42 and 33 px squares",
+    /body\.editing #boardWrap \{ width: 336px; height: 336px; margin-inline: auto;/.test(css) &&
+    /body\.compact\.editing #boardWrap \{ width: 264px; height: 264px;/.test(css));
+  check("the palette keeps seven columns in both sizes", /\.palette \{[^}]*grid-template-columns: repeat\(7,/.test(css));
 }
 
 console.log("A6. Follow polling on a chess site");

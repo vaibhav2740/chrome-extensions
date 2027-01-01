@@ -275,27 +275,32 @@ body.compact #status { margin-top: 8px; }
 .note-x svg { width: 11px; height: 11px; opacity: 0.7; }
 
 /* ---------- editing the position on the board itself ---------- */
-#editor { display: none; }
+#editor { display: none; margin-inline: 2px; }
 body.editing #editor { display: block; }
 body.editing #main > :not(#boardWrap):not(#editor) { display: none !important; }
 body.editing #arrows, body.editing #evalbar { display: none; }
-.edit-note { margin: 10px 2px 0; font-size: 11.5px; line-height: 1.4; color: rgba(235, 238, 255, 0.6); }
+/* Reclaim the hidden evaluation bar's space, keeping whole-pixel squares. */
+body.editing #boardWrap { width: 336px; height: 336px; margin-inline: auto; }
+.edit-note { margin: 10px 2px 0; font-size: 11.5px; line-height: 16px; color: #c1c8d8; text-align: center; }
 .edit-note.err { color: #ff9d96; }
 .edit-note.warn { color: #ffd479; }
-.palette { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 12px; justify-content: center; }
-button.tool { width: 36px; height: 36px; padding: 3px; border-radius: 13px; }
+.palette { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 6px; align-items: center; margin: 12px auto 0; }
+button.tool { width: 100%; height: 40px; padding: 4px; border-radius: 13px; }
 button.tool img { width: 100%; height: 100%; display: block; pointer-events: none; }
 button.tool svg { width: 15px; height: 15px; }
+button.tool.black { background: rgba(208, 220, 236, 0.27); }
+button.tool.black:not(.on):hover { background: rgba(208, 220, 236, 0.38); }
+button.tool.black img { filter: drop-shadow(0 0 0.7px #ffffffab); }
 button.tool.on { background: var(--emerald); }
-.row.segrow { justify-content: space-between; align-items: flex-end; }
-.seglabel { display: flex; flex-direction: column; gap: 5px; font-size: 11px; font-weight: 500; color: rgba(235, 238, 255, 0.6); }
+.row.segrow { justify-content: space-between; margin-top: 12px; }
+.seglabel { display: flex; align-items: center; gap: 8px; font-size: 12px; font-weight: 500; color: #d3dae6; }
 .seg { display: inline-flex; padding: 3px; border-radius: 999px; background: rgba(0, 0, 0, 0.24); }
 .seg label { position: relative; cursor: pointer; }
 .seg input { position: absolute; opacity: 0; pointer-events: none; }
 .seg span { display: block; padding: 6px 13px; border-radius: 999px; font-size: 12px; font-weight: 600; color: rgba(235, 238, 255, 0.7); transition: background 0.16s ease, color 0.16s ease; }
 .seg input:checked + span { color: #fff; background: rgba(255, 255, 255, 0.24); }
 .seg input:focus-visible + span { outline: 2px solid var(--focus); outline-offset: 2px; }
-#eFlip { flex: 0 0 auto; padding: 8px 16px; }
+#eFlip { flex: 0 0 auto; height: 34px; padding: 8px 16px; font-size: 12px; }
 .row.castle { gap: 6px; }
 label.chip.mini { flex: 1; }
 label.chip.mini span { padding: 6px 4px; font-size: 11px; gap: 5px; white-space: nowrap; }
@@ -321,8 +326,15 @@ body.cropping #main { display: none; }
 body.compact .note { margin-top: 8px; padding: 8px 6px 8px 14px; border-radius: 18px; }
 body.compact .live { margin-top: 10px; min-height: 30px; padding: 3px 5px 3px 12px; font-size: 11px; }
 body.compact #moves { margin-top: 6px; padding: 3px 6px; font-size: 11px; }
-body.compact button.tool { width: 31px; height: 31px; border-radius: 11px; }
-body.compact .seg span { padding: 5px 9px; }
+body.compact.editing #boardWrap { width: 264px; height: 264px; }
+body.compact .edit-note { font-size: 11px; }
+body.compact .palette { gap: 5px; }
+body.compact button.tool { width: 31px; height: 31px; justify-self: center; padding: 3px; border-radius: 11px; }
+body.compact .segrow { gap: 5px; }
+body.compact .seglabel { font-size: 11.5px; gap: 6px; }
+body.compact .seg span { padding: 5px 8px; }
+body.compact #eFlip { font-size: 11px; height: 30px; padding-inline: 9px; }
+body.compact #editor .row:last-child button { padding-inline: 7px; }
 body.compact label.chip.mini span { padding: 6px 2px; font-size: 11px; letter-spacing: -0.01em; }
 body.compact label.chip.mini span::before { content: none; }
 body.compact .row.castle { gap: 4px; }
