@@ -71,6 +71,8 @@
     }
     if (any(doc, CC_RUNNING)) return 'game';
     if (any(doc, CC_OVER)) return null;
+    // Keep the same lock in the tournament lobby, without claiming a game has started.
+    if (/^\/play\/online\/tournaments\/?$/i.test(path)) return 'lobby';
     return 'game'; // a play page that does not say the game is over: assume it is not
   }
 
@@ -97,8 +99,9 @@
   }
 
   const REASON = {
-    game: 'Pawnshot is off while you play another person. It comes back by itself when the game ends. Games against the computer are fine.',
-    puzzle: 'Rated puzzles are yours to solve. Pawnshot comes back by itself once this one is finished.',
+    lobby: 'Open a finished game to review it.',
+    game: 'Analysis resumes after the game.',
+    puzzle: 'Finish the puzzle to see analysis.',
   };
 
   const siteOf = (loc) => {

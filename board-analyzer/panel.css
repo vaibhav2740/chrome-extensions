@@ -4,7 +4,12 @@
 
 /* the same as on the frame in content.js, or the browser paints it solid white */
 html { background: transparent; color-scheme: only light; }
-:root { --sq-light: #f0d9b5; --sq-dark: #b58863; }
+:root {
+  --sq-light: #f0d9b5; --sq-dark: #b58863;
+  --emerald: #00795f;
+  --focus: #64dbc0;
+  --live: #53d3af;
+}
 
 body {
   margin: 0;
@@ -52,6 +57,7 @@ body {
 .promo-btn img { width: 100%; height: 100%; display: block; }
 
 #arrows { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; border-radius: 16px; }
+#arrows .best { filter: drop-shadow(0 0 0.85px rgba(255, 255, 240, 0.82)); }
 
 #evalbar {
   position: absolute; left: -20px; top: 0; width: 12px; height: 100%;
@@ -97,20 +103,17 @@ button, input, select {
   background: rgba(255, 255, 255, 0.12); border: 0;
   border-radius: 999px; padding: 8px 14px;
 }
-button { cursor: pointer; display: inline-flex; align-items: center; justify-content: center; gap: 7px; font-weight: 600; transition: background 0.16s ease, transform 0.18s cubic-bezier(0.2, 0.9, 0.3, 1.3); }
+button { cursor: pointer; display: inline-flex; align-items: center; justify-content: center; gap: 7px; font-weight: 600; transition: background 0.16s ease, transform var(--press-time, 120ms) ease-out; }
 button:hover { background: rgba(255, 255, 255, 0.2); }
-button:active { transform: scale(0.96); background: rgba(255, 255, 255, 0.28); }
+button:active { background: rgba(255, 255, 255, 0.28); }
 button:disabled, select:disabled, input:disabled { opacity: 0.45; cursor: not-allowed; }
-button:disabled:active { transform: none; }
+@media (prefers-reduced-motion: no-preference) {
+  button:enabled:active, label.chip:active > span { --press-time: 75ms; transform: scale(0.98); }
+}
 label.chip.off { opacity: 0.45; }
 button svg { width: 14px; height: 14px; fill: currentColor; flex: none; }
 button svg.ln { fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
-button:focus-visible, select:focus-visible, input:focus-visible, label.chip:has(input:focus-visible) span { outline: 2px solid #0a84ff; outline-offset: 2px; }
-
-/* the one tinted button on the panel */
-button.primary { color: #fff; background: #0a84ff; box-shadow: inset 0 0.5px 0 rgba(255, 255, 255, 0.45); }
-button.primary:hover { background: #2b95ff; }
-button.primary:active { background: #56abff; }
+button:focus-visible, select:focus-visible, input:focus-visible, label.chip:has(input:focus-visible) span { outline: 2px solid var(--focus); outline-offset: 2px; }
 
 #controls { margin-top: 12px; display: flex; flex-direction: column; gap: 10px; }
 .actions { display: flex; gap: 8px; }
@@ -121,11 +124,17 @@ label.chip { position: relative; cursor: pointer; }
 label.chip input { position: absolute; opacity: 0; pointer-events: none; }
 label.chip > span {
   display: flex; align-items: center; justify-content: center; gap: 8px; padding: 8px 14px; border-radius: 999px;
-  font-weight: 600; background: rgba(255, 255, 255, 0.12); transition: background 0.2s ease, color 0.2s ease, transform 0.18s cubic-bezier(0.2, 0.9, 0.3, 1.3);
+  font-weight: 600; background: rgba(255, 255, 255, 0.12); transition: background 0.2s ease, color 0.2s ease, transform var(--press-time, 120ms) ease-out;
 }
-label.chip:active > span { transform: scale(0.96); }
-#followChip > span { height: 40px; padding: 0 14px; font-size: 13px; color: #fff; background: #0a84ff; box-shadow: inset 0 0.5px 0 rgba(255, 255, 255, 0.45); }
-#followChip:hover > span { background: #2b95ff; }
+/* Snapshot and Follow share the same primary treatment, whichever leads. */
+button.primary, #followChip > span {
+  color: #fff;
+  background: linear-gradient(180deg, #008463, var(--emerald));
+  box-shadow: inset 0 1px rgba(219, 255, 240, 0.29), inset 0 0 0 1px rgba(179, 255, 226, 0.12), 0 2px 4px rgba(0, 26, 22, 0.14);
+}
+button.primary:hover, #followChip:hover > span { background: #058564; }
+button.primary:active, #followChip:active > span { background: #006951; }
+#followChip > span { height: 40px; padding: 0 14px; font-size: 13px; }
 #followChip b { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 /* on and off each have their own symbol, not only their own colour; while it looks for the board, its waves move */
 #followChip svg { flex: none; width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
@@ -136,8 +145,8 @@ label.chip:active > span { transform: scale(0.96); }
 #followChip.seeking .far { animation: wave 1.4s ease-in-out 0.2s infinite; }
 @keyframes wave { 0%, 100% { opacity: 1; } 50% { opacity: 0.15; } }
 /* following: no longer something to press, so no longer the loud one */
-#followChip input:checked + span { color: #c9f9d5; background: rgba(48, 209, 88, 0.2); box-shadow: none; }
-#followChip input:checked + span svg { color: #30d158; }
+#followChip input:checked + span { color: #c9f9ea; background: rgba(27, 186, 143, 0.2); box-shadow: none; }
+#followChip input:checked + span svg { color: var(--live); }
 /* Follow leads where there is something to follow; elsewhere there is only Snapshot */
 body:not(.can-follow) #followChip { display: none; }
 body.can-follow #snap:not(.busy) { background: rgba(255, 255, 255, 0.12); box-shadow: none; }
@@ -158,9 +167,9 @@ button.icon svg { width: 18px; height: 18px; }
 #fen { flex: 1; min-width: 0; padding: 7px 4px 7px 13px; background: transparent; }
 #fen::placeholder { color: rgba(235, 238, 255, 0.5); }
 #fen:focus { box-shadow: none; }
-.fenrow:focus-within { box-shadow: 0 0 0 2px #0a84ff; }
+.fenrow:focus-within { box-shadow: 0 0 0 2px var(--focus); }
 #go { flex: none; padding: 7px 14px; }
-input:focus, select:focus { outline: none; box-shadow: 0 0 0 2px #0a84ff; }
+input:focus, select:focus { outline: none; box-shadow: 0 0 0 2px var(--focus); }
 .list { border-radius: 16px; background: rgba(255, 255, 255, 0.075); }
 .item { display: flex; align-items: center; gap: 6px; min-height: 38px; padding: 0 8px 0 14px; }
 .item + .item { box-shadow: inset 0 0.5px 0 rgba(255, 255, 255, 0.1); }
@@ -176,11 +185,11 @@ select option { color: #111; background: #fff; }
 #status.err { color: #ffb0aa; }
 
 /* ---------- Follow strip: what Follow on a video is doing right now ---------- */
-.live { display: flex; align-items: center; gap: 9px; margin: 12px 0 0; padding: 5px 6px 5px 14px; min-height: 34px; border-radius: 999px; font-size: 11.5px; font-weight: 600; color: rgba(235, 255, 242, 0.92); background: rgba(48, 209, 88, 0.14); }
+.live { display: flex; align-items: center; gap: 9px; margin: 12px 0 0; padding: 5px 6px 5px 14px; min-height: 34px; border-radius: 999px; font-size: 11.5px; font-weight: 600; color: rgba(235, 255, 248, 0.92); background: rgba(27, 186, 143, 0.14); }
 .live.ok:not(.many) { display: none; } /* the Follow button says it already */
 .live[hidden] { display: none; }
-.live-dot { flex: none; width: 8px; height: 8px; border-radius: 50%; background: #30d158; animation: live-pulse 1.8s ease-out infinite; }
-@keyframes live-pulse { 0% { box-shadow: 0 0 0 0 rgba(48, 209, 88, 0.6); } 100% { box-shadow: 0 0 0 7px rgba(48, 209, 88, 0); } }
+.live-dot { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--live); animation: live-pulse 1.8s ease-out infinite; }
+@keyframes live-pulse { 0% { box-shadow: 0 0 0 0 rgba(83, 211, 175, 0.6); } 100% { box-shadow: 0 0 0 7px rgba(83, 211, 175, 0); } }
 @keyframes live-wait { 0%, 100% { opacity: 1; } 50% { opacity: 0.3; } }
 #liveText { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .live button { flex: none; padding: 4px 11px; font-size: 11px; }
@@ -202,7 +211,7 @@ select option { color: #111; background: #fff; }
 #moves .mv:hover { background: rgba(255, 255, 255, 0.13); }
 #moves .mv.start { font-weight: 500; color: rgba(235, 238, 255, 0.55); }
 #moves .mv.on { color: #fff; background: rgba(255, 255, 255, 0.22); }
-#moves .mv.live::after { content: ''; width: 6px; height: 6px; border-radius: 50%; background: #30d158; }
+#moves .mv.live::after { content: ''; width: 6px; height: 6px; border-radius: 50%; background: var(--live); }
 .live + #moves, #boardWrap + #moves { margin-top: 10px; }
 .live:not([hidden]) + #moves { margin-top: 8px; }
 #moves:not([hidden]) + #scanNote { margin-top: 8px; }
@@ -210,7 +219,7 @@ select option { color: #111; background: #fff; }
 /* ---------- compact view: the board, the best move and one row of controls ---------- */
 body.compact { width: 296px; padding: 4px 14px 14px; }
 body.compact #boardWrap { width: 248px; height: 248px; } /* squares of 31 px */
-body.compact #board, body.compact #arrows, body.compact #promo, body.compact #lock { border-radius: 18px; }
+body.compact #board, body.compact #arrows, body.compact #promo, body.compact #lock, body.compact.locked #boardWrap { border-radius: 18px; }
 body.compact #analysis { margin-top: 10px; padding: 6px 8px 6px 14px; border-radius: 18px; display: flex; align-items: center; gap: 8px; }
 body.compact #best { flex: 1; min-width: 0; min-height: 32px; }
 body.compact #bestMove { font-size: 21px; }
@@ -266,7 +275,7 @@ body.editing #arrows, body.editing #evalbar { display: none; }
 button.tool { width: 36px; height: 36px; padding: 3px; border-radius: 13px; }
 button.tool img { width: 100%; height: 100%; display: block; pointer-events: none; }
 button.tool svg { width: 15px; height: 15px; }
-button.tool.on { background: #0a84ff; }
+button.tool.on { background: var(--emerald); }
 .row.segrow { justify-content: space-between; align-items: flex-end; }
 .seglabel { display: flex; flex-direction: column; gap: 5px; font-size: 11px; font-weight: 500; color: rgba(235, 238, 255, 0.6); }
 .seg { display: inline-flex; padding: 3px; border-radius: 999px; background: rgba(0, 0, 0, 0.24); }
@@ -274,7 +283,7 @@ button.tool.on { background: #0a84ff; }
 .seg input { position: absolute; opacity: 0; pointer-events: none; }
 .seg span { display: block; padding: 6px 13px; border-radius: 999px; font-size: 12px; font-weight: 600; color: rgba(235, 238, 255, 0.7); transition: background 0.16s ease, color 0.16s ease; }
 .seg input:checked + span { color: #fff; background: rgba(255, 255, 255, 0.24); }
-.seg input:focus-visible + span { outline: 2px solid #0a84ff; outline-offset: 2px; }
+.seg input:focus-visible + span { outline: 2px solid var(--focus); outline-offset: 2px; }
 #eFlip { flex: 0 0 auto; padding: 8px 16px; }
 .row.castle { gap: 6px; }
 label.chip.mini { flex: 1; }
@@ -282,7 +291,7 @@ label.chip.mini span { padding: 6px 4px; font-size: 11px; gap: 5px; white-space:
 label.chip.mini span { color: rgba(235, 238, 255, 0.7); }
 label.chip.mini span::before { content: ''; width: 7px; height: 7px; border-radius: 50%; background: rgba(255, 255, 255, 0.28); }
 label.chip.mini input:checked + span { color: #fff; background: rgba(255, 255, 255, 0.24); }
-label.chip.mini input:checked + span::before { background: #30d158; }
+label.chip.mini input:checked + span::before { background: var(--live); }
 label.chip.disabled { opacity: 0.35; pointer-events: none; }
 #editor .row:last-child button { flex: 1; }
 
@@ -296,7 +305,7 @@ body.cropping #main { display: none; }
 .picstage { display: flex; justify-content: center; }
 #cropWrap { position: relative; display: inline-block; max-width: 100%; line-height: 0; border-radius: 18px; overflow: hidden; cursor: crosshair; touch-action: none; box-shadow: 0 10px 26px rgba(0, 0, 0, 0.4), 0 0 0 1px rgba(255, 255, 255, 0.12); }
 #cropImg { display: block; max-width: 100%; max-height: 300px; width: auto; height: auto; user-select: none; -webkit-user-drag: none; }
-#cropBox { position: absolute; border: 2px solid #0a84ff; border-radius: 6px; background: rgba(10, 132, 255, 0.16); box-shadow: 0 0 0 9999px rgba(0, 0, 0, 0.5); pointer-events: none; }
+#cropBox { position: absolute; border: 2px solid var(--focus); border-radius: 6px; background: rgba(0, 132, 99, 0.16); box-shadow: 0 0 0 9999px rgba(0, 0, 0, 0.5); pointer-events: none; }
 
 body.compact .note { margin-top: 8px; padding: 8px 6px 8px 14px; border-radius: 18px; }
 body.compact .live { margin-top: 10px; min-height: 30px; padding: 3px 5px 3px 12px; font-size: 11px; }
@@ -320,13 +329,18 @@ button.star:hover { background: rgba(255, 196, 0, 0.14); }
 button.icon.small { width: 32px; height: 32px; }
 button.icon.small svg { width: 15px; height: 15px; }
 
-/* ---------- fair play lock: a game is being played on this tab ---------- */
-#lock { position: absolute; inset: 0; z-index: 6; display: flex; align-items: center; justify-content: center; padding: 18px; border-radius: 16px; background: rgba(8, 10, 16, 0.78); backdrop-filter: blur(3px); }
+/* The hidden evaluation bar leaves its 20 px to the paused board. */
+body.locked #boardWrap {
+  margin-left: 0; width: 100%; height: auto; aspect-ratio: 1; overflow: hidden;
+  border-radius: 16px; box-shadow: 0 8px 22px rgba(0, 0, 0, 0.3);
+}
+body.locked #board { filter: blur(3px); transform: scale(1.035); }
+#lock { position: absolute; inset: 0; z-index: 6; display: flex; align-items: center; justify-content: center; padding: 18px; border-radius: 16px; background: rgba(12, 15, 25, 0.8); }
 #lock[hidden] { display: none; }
-.lock-card { text-align: center; max-width: 250px; }
-.lock-card svg { width: 30px; height: 30px; fill: #ffd479; }
-.lock-title { margin-top: 6px; font-size: 16px; font-weight: 700; letter-spacing: -0.01em; }
-.lock-card p { margin: 8px 0 0; font-size: 11.5px; line-height: 1.45; color: rgba(235, 238, 255, 0.78); }
+.lock-card { display: flex; flex-direction: column; align-items: center; text-align: center; max-width: 100%; }
+.lock-card svg { width: 24px; height: 24px; stroke: #ffda86; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; fill: none; }
+.lock-title { margin-top: 10px; font-size: 16px; font-weight: 700; letter-spacing: -0.01em; }
+.lock-card p { margin: 6px 0 0; font-size: 12px; line-height: 17px; color: #d4d9e3; text-wrap: balance; }
 body.locked #arrows, body.locked #evalbar, body.locked #analysis, body.locked #controls, body.locked #more, body.locked #scanNote, body.locked #live, body.locked #moves { display: none; }
 body.compact #lock { padding: 12px; }
 body.compact .lock-card p { font-size: 11px; }

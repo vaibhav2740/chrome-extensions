@@ -437,7 +437,7 @@
     if (!markEl) { markEl = document.createElement('div'); markEl.setAttribute('data-pawnshot-mark', ''); }
     markEl.style.cssText = 'all:initial;display:block;position:fixed;z-index:2147483646;pointer-events:none;box-sizing:border-box;' +
       `left:${Math.round(x) - 3}px;top:${Math.round(y) - 3}px;width:${Math.round(w) + 6}px;height:${Math.round(h) + 6}px;` +
-      'border:3px solid #30d158;border-radius:8px;box-shadow:0 0 0 1px rgba(0,0,0,.5),0 0 22px rgba(48,209,88,.6);' +
+      'border:3px solid #53d3af;border-radius:8px;box-shadow:0 0 0 1px rgba(0,0,0,.5),0 0 22px rgba(83,211,175,.6);' +
       'opacity:1;transition:opacity .7s ease;';
     (host.parentNode || document.documentElement).appendChild(markEl);
     markTimer = setTimeout(() => {
@@ -473,10 +473,10 @@
   // a slim upright bar, half filled: what the panel turns into
   const ICON_MIN = '<svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true" style="display:block"><rect x="5.3" y="1.8" width="5.4" height="12.4" rx="2.7" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M6.6 8h2.8v3.6a1.4 1.4 0 0 1-2.8 0z" fill="currentColor"/></svg>';
   const ICON_CLOSE = '<svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true" style="display:block;fill:currentColor"><path d="M4.2 3 8 6.8 11.8 3 13 4.2 9.2 8l3.8 3.8-1.2 1.2L8 9.2 4.2 13 3 11.8 6.8 8 3 4.2z"/></svg>';
-  const SVG_STROKE = 'viewBox="0 0 16 16" width="14" height="14" aria-hidden="true" style="display:block;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round"';
-  // corner brackets pointing inward = switch to compact; outward = back to the full panel
-  const ICON_COMPACT = '<svg ' + SVG_STROKE + '><path d="M5.5 1.8v3.7H1.8M10.5 1.8v3.7h3.7M5.5 14.2v-3.7H1.8M10.5 14.2v-3.7h3.7"/></svg>';
-  const ICON_FULL = '<svg ' + SVG_STROKE + '><path d="M1.8 5.5V1.8h3.7M14.2 5.5V1.8h-3.7M1.8 10.5v3.7h3.7M14.2 10.5v3.7h-3.7"/></svg>';
+  const SVG_STROKE = 'viewBox="0 0 20 20" width="18" height="18" aria-hidden="true" style="display:block;fill:none;stroke:currentColor;stroke-width:1.65;stroke-linecap:round;stroke-linejoin:round"';
+  // Inward arrows switch to compact view, outward arrows restore the full panel.
+  const ICON_COMPACT = '<svg ' + SVG_STROKE + '><path d="M16.6 3.4 11.5 8.5m0-4.75V8.5h4.75M3.4 16.6l5.1-5.1m-4.75 0H8.5v4.75"/></svg>';
+  const ICON_FULL = '<svg ' + SVG_STROKE + '><path d="M11.75 3.5h4.75v4.75m-.25-4.5-5.15 5.15M8.25 16.5H3.5v-4.75m.25 4.5L8.9 11.1"/></svg>';
   function headerButton(html, label, hoverBg, hoverColor) {
     const b = document.createElement('button');
     b.type = 'button';
@@ -532,6 +532,7 @@
   let view = 'panel';         // 'panel', or 'bar': only the eval bar is on screen
   let dragging = false;
   let compactOn = false;
+  let resizeMotion;
   let baseWidth = 374;        // panel width + border, reported by the panel (differs in compact view)
   let lastPanelHeight = 600;
   // Keep the whole panel on screen: cap the frame to the viewport and slide the panel up if its bottom would be cut off.
@@ -551,6 +552,7 @@
   window.addEventListener('resize', () => { fitIntoView(); evalBar.layoutSoon(); });
 
   function applyShell() {
+    if (dragging || view === 'bar') resizeMotion?.cancel();
     const blur = glassOn && !dragging ? 'blur(20px) saturate(160%)' : 'none';
     host.style.backdropFilter = blur;
     host.style.webkitBackdropFilter = blur;
@@ -596,6 +598,7 @@
     toPanel({ type: 'shown', visible: shown });
   }
   function setHidden(v) {
+    if (v) resizeMotion?.cancel();
     host.style.display = v ? 'none' : 'block';
     evalBar.show(!v && view === 'bar');
     if (v) stopFollow();
@@ -781,9 +784,21 @@
       glassOn = !!d.on;
       applyShell();
     } else if (d.type === 'layout') {
+      const oldWidth = baseWidth;
       compactOn = !!d.compact;
       baseWidth = (Number(d.width) || 372) + BORDER;
       applyShell();
+      // Size the iframe once, then animate only the outer shell on a manual toggle.
+      if (oldWidth !== baseWidth) {
+        resizeMotion?.cancel();
+        if (d.animate && !dragging && view === 'panel' && host.style.display !== 'none' &&
+            host.animate && !matchMedia('(prefers-reduced-motion: reduce)').matches &&
+            !(navigator.deviceMemory <= 2 || navigator.hardwareConcurrency <= 2)) {
+          host.style.transformOrigin = host.style.left ? 'top left' : 'top right';
+          resizeMotion = host.animate([{ transform: 'scale(' + oldWidth / baseWidth + ')', opacity: 0.96 }, { transform: 'none', opacity: 1 }],
+            { duration: 150, easing: 'cubic-bezier(.22,.8,.24,1)' });
+        }
+      }
     } else if (d.type === 'height') {
       lastPanelHeight = d.height;
       fitIntoView();

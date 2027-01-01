@@ -25,14 +25,14 @@ globalThis.__pawnshotBar = (() => {
   box-shadow: inset 0 0 0 .5px var(--key), inset 0 1px 1px rgba(255,255,255,.35), 0 0 0 .5px rgba(0,0,0,.35), 0 8px 24px rgba(0,0,0,.34); }
 .basic .cap { background: #262936; -webkit-backdrop-filter: none; backdrop-filter: none; }
 .moving .cap { cursor: grabbing; -webkit-backdrop-filter: none; backdrop-filter: none; background: rgba(38,41,54,.9); }
-.snap .cap { box-shadow: 0 0 0 2px #0a84ff, 0 8px 24px rgba(0,0,0,.34); }
-.cap:focus-visible { box-shadow: 0 0 0 2.5px #0a84ff, 0 8px 24px rgba(0,0,0,.34); }
+.snap .cap { box-shadow: 0 0 0 2px #64dbc0, 0 8px 24px rgba(0,0,0,.34); }
+.cap:focus-visible { box-shadow: 0 0 0 2.5px #64dbc0, 0 8px 24px rgba(0,0,0,.34); }
 .head { flex: none; height: 16px; display: flex; align-items: center; justify-content: center; }
 /* what it is doing: a symbol for every state; the colour only repeats it */
 .sym { flex: none; display: block; width: 11px; height: 11px; color: rgba(255,255,255,.72); filter: drop-shadow(0 0 1px rgba(0,0,0,.5)); }
 .sym svg { width: 100%; height: 100%; }
-.live { --key: rgba(48,209,88,.55); } .wait, .busy { --key: rgba(255,179,64,.55); } .err { --key: rgba(255,105,97,.6); }
-.live .sym { color: #30d158; } .wait .sym, .busy .sym { color: #ffb340; } .err .sym { color: #ff6961; }
+.live { --key: rgba(83,211,175,.55); } .wait, .busy { --key: rgba(255,179,64,.55); } .err { --key: rgba(255,105,97,.6); }
+.live .sym { color: #53d3af; } .wait .sym, .busy .sym { color: #ffb340; } .err .sym { color: #ff6961; }
 .busy .sym svg { animation: turn .9s linear infinite; }
 .wait .sym svg { animation: breathe 1.8s ease-in-out infinite; }
 @keyframes breathe { 50% { opacity: .35; } }
@@ -66,7 +66,7 @@ globalThis.__pawnshotBar = (() => {
 .btns { display: flex; gap: 6px; margin-top: 10px; }
 button { all: unset; box-sizing: border-box; cursor: pointer; height: 32px; min-width: 32px; display: inline-flex; align-items: center; justify-content: center; border-radius: 999px; font: 600 12px/1 -apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui, sans-serif; color: rgba(255,255,255,.95); background: rgba(255,255,255,.13); transition: background .16s; }
 button:hover { background: rgba(255,255,255,.24); }
-button:focus-visible { box-shadow: 0 0 0 2px #0a84ff; }
+button:focus-visible { box-shadow: 0 0 0 2px #64dbc0; }
 button[hidden] { display: none; }
 button svg { width: 15px; height: 15px; display: block; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
 .main { flex: 1; gap: 7px; padding: 0 12px; }

@@ -81,15 +81,15 @@ function analyse() {
 let compact = false;
 const COMPACT_WIDTH = 296, FULL_WIDTH = 372;
 
-function applyCompact() {
+function applyCompact(animate = false) {
   document.body.classList.toggle('compact', compact);
-  parent.postMessage({ type: 'layout', compact, width: compact ? COMPACT_WIDTH : FULL_WIDTH }, '*');
+  parent.postMessage({ type: 'layout', compact, width: compact ? COMPACT_WIDTH : FULL_WIDTH, animate }, '*');
 }
 
 function setCompact(on) {
   compact = !!on;
   saveCompact(compact);
-  applyCompact();
+  applyCompact(true);
 }
 
 let glassMode = 'auto';
@@ -315,22 +315,30 @@ function sqCenter(name) {
   return [x + 0.5, y + 0.5];
 }
 
-function arrow(uci, color, width, opacity) {
+// Geometry is in board squares. Start analysis arrows clear of the piece at the origin.
+const ARROW_STYLE = {
+  best: { color: '#00795c', width: 0.155, opacity: 0.97, headScale: 0.98, inset: 0.31 },
+  alternative: { color: '#005b58', width: 0.09, opacity: 0.49, headScale: 0.74, inset: 0.31 },
+  premove: { color: '#e5484d', width: 0.12, opacity: 0.55, headScale: 1, inset: 0 },
+};
+
+function arrow(uci, kind) {
+  const { color, width, opacity, headScale, inset } = ARROW_STYLE[kind];
   const [x1, y1] = sqCenter(uci.slice(0, 2));
   const [x2, y2] = sqCenter(uci.slice(2, 4));
   const dx = x2 - x1, dy = y2 - y1, len = Math.hypot(dx, dy);
   const ux = dx / len, uy = dy / len, head = 0.38;
   const ex = x2 - ux * head * 0.8, ey = y2 - uy * head * 0.8;
-  const px = -uy, py = ux;
-  return `<g opacity="${opacity}" fill="${color}" stroke="${color}">
-    <line x1="${x1}" y1="${y1}" x2="${ex}" y2="${ey}" stroke-width="${width}" stroke-linecap="round"/>
-    <polygon stroke="none" points="${x2},${y2} ${ex + px * head * 0.6},${ey + py * head * 0.6} ${ex - px * head * 0.6},${ey - py * head * 0.6}"/>
+  const half = head * 0.6 * headScale;
+  return `<g class="${kind}" opacity="${opacity}" fill="${color}" stroke="${color}">
+    <line x1="${x1 + ux * inset}" y1="${y1 + uy * inset}" x2="${ex}" y2="${ey}" stroke-width="${width}" stroke-linecap="round"/>
+    <polygon stroke="none" points="${x2},${y2} ${ex - uy * half},${ey + ux * half} ${ex + uy * half},${ey - ux * half}"/>
   </g>`;
 }
 
 // Moves made ahead of time in the video, or in the picture just read: red, like the squares they come from.
 const premoveArrows = () => (atLive() && follow.mode === 'video' ? track.premoves : shotPremove && shotPremove.fen === curFen ? [shotPremove] : [])
-  .map((m) => arrow(m.from + m.to, '#e5484d', 0.12, 0.55)).join('');
+  .map((m) => arrow(m.from + m.to, 'premove')).join('');
 
 // ---------- only the eval bar ----------
 // The host draws it (evalbar.js); this decides what it shows. It must never show a number that is wrong for a moment:
@@ -350,8 +358,15 @@ function shortScore(l) { // at most four characters: it stands in a bar 20 px wi
   return v < 10 ? v.toFixed(1) : String(Math.round(v));
 }
 
+const LOCK_COPY = {
+  game: { title: 'Game in progress', bar: 'Off during the game', done: 'The game is over. Press Snapshot to review it.' },
+  puzzle: { title: 'Puzzle in progress', bar: 'Off until the puzzle is finished', done: 'The puzzle is finished.' },
+  lobby: { title: 'Analysis paused', bar: 'Analysis paused', done: '' },
+};
+const lockCopy = (kind) => LOCK_COPY[kind] || LOCK_COPY.game;
+
 function barState() {
-  if (page.locked) return { state: 'locked', text: page.kind === 'puzzle' ? 'Off until the puzzle is finished' : 'Off during the game' };
+  if (page.locked) return { state: 'locked', text: lockCopy(page.kind).bar };
   if (follow.mode === 'video') {
     if (follow.state === 'start') return { state: 'busy', text: 'Finding the board…' };
     if (follow.state === 'seek') return { state: 'wait', text: 'No board on screen. Watching for it.' };
@@ -491,7 +506,7 @@ function renderAnalysis() {
   for (let i = lines.length - 1; i >= 0; i--) {
     const l = lines[i];
     if (!l || !l.pv.length) continue;
-    svg += i === 0 ? arrow(l.pv[0], '#3fbf3f', 0.14, 0.85) : arrow(l.pv[0], '#4a90e2', 0.09, 0.5);
+    svg += arrow(l.pv[0], i === 0 ? 'best' : 'alternative');
   }
   $('arrows').innerHTML = ahead + svg;
 
@@ -604,7 +619,7 @@ function applyLock(was = null) { // was: what it was locked for
   document.body.classList.toggle('locked', on);
   $('lock').hidden = !on;
   $('lockText').textContent = page.reason || '';
-  $('lockTitle').textContent = page.kind === 'puzzle' ? 'Puzzle in progress' : 'Game in progress';
+  $('lockTitle').textContent = lockCopy(page.kind).title;
   for (const id of LOCKABLE) $(id).disabled = on;
   $('followChip').classList.toggle('off', on);
   if (on) {
@@ -622,9 +637,9 @@ function applyLock(was = null) { // was: what it was locked for
       // what people want now is to see why: keep in step with the page's board, also while they step back through it
       $('auto').checked = true;
       $('auto').onchange();
-      setStatus('The puzzle is finished: Pawnshot is back on and follows the board. Step back on the page to look at earlier moves.');
+      setStatus('The puzzle is finished. Following the board.');
     } else {
-      setStatus(was === 'puzzle' ? 'The puzzle is finished: Pawnshot is back on.' : 'The game is over: Pawnshot is back on. Press Snapshot to read the final position.');
+      setStatus(lockCopy(was).done);
       analyse();
     }
   }
@@ -755,8 +770,8 @@ function followPage(d) {
 
 function onPage(info) {
   const had = page;
-  const lockChanged = !!info.locked !== !!page.locked || (info.locked && info.reason !== page.reason);
   page = { site: info.site || null, locked: !!info.locked, kind: info.kind || null, reason: info.reason || '', board: !!info.board, video: !!info.video };
+  const lockChanged = page.locked !== had.locked || (page.locked && (page.reason !== had.reason || page.kind !== had.kind));
   if (page.board !== had.board || page.video !== had.video) autoTried = false;
   if (lockChanged) applyLock(had.kind); else updateFollowChip();
   // A stream that is buffering or changing quality has no picture for a moment: only a video that stays away ends
@@ -2145,9 +2160,14 @@ function showMore(on, remember = true) {
   if (remember) saveMore(on);
 }
 $('moreBtn').onclick = () => {
-  const on = $('more').hidden;
+  const more = $('more');
+  const on = more.hidden;
   showMore(on);
-  if (on && $('more').scrollIntoView) $('more').scrollIntoView({ block: 'nearest' });
+  if (!on) return;
+  more.scrollIntoView?.({ block: 'nearest' });
+  if (!window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) {
+    more.animate?.([{ opacity: 0 }, { opacity: 1 }], { duration: 110, easing: 'ease-out' });
+  }
 };
 
 // ---------- wiring ----------

@@ -24,6 +24,14 @@ function fp(url, body = "", game = null) {
 }
 check("chess.com live game page is locked", fp("https://www.chess.com/game/live/123456", '<div class="clock-component clock-running"></div>').locked);
 check("chess.com play page with no sign of the game being over is locked (fails closed)", fp("https://www.chess.com/play/online").locked);
+const tournaments = "https://www.chess.com/play/online/tournaments";
+{
+  const lobby = fp(tournaments);
+  check("tournaments stay locked without assuming a match has begun", lobby.locked && lobby.asks && lobby.kind === "lobby" && lobby.reason === "Open a finished game to review it.");
+  check("an active game takes precedence over the tournament lobby", fp(tournaments, "", { mode: "playing" }).kind === "game" &&
+    fp(tournaments + "/", '<div class="clock-running"></div>').kind === "game");
+  check("a confirmed result still unlocks review", !fp(tournaments, "", { over: true }).locked);
+}
 check("chess.com daily games are locked too", fp("https://www.chess.com/game/daily/987").locked && fp("https://www.chess.com/daily/987").locked);
 check("chess.com games against bots and the coach are open, clock or not", ["https://www.chess.com/play/computer", "https://www.chess.com/play/computer/martin-bot", "https://www.chess.com/play/coach", "https://www.chess.com/game/computer/55"].every((u) => !fp(u, '<div class="clock-player-turn"></div><button class="resign-button-component"></button>', { result: "*", over: false, mode: "playing" }).locked));
 {
@@ -70,7 +78,8 @@ check("lichess puzzle that is solved is open (lichess shows its own engine then)
 check("lichess puzzles, Streak, Storm and Racer are locked", ["https://lichess.org/training", "https://lichess.org/training/abc", "https://lichess.org/streak", "https://lichess.org/storm", "https://lichess.org/racer/x"].every((u) => fp(u).locked));
 check("lichess-based sites are recognised by their page structure", fp("https://playstrategy.org/xyz", '<main class="round"><cg-board></cg-board><div class="rclock running"></div></main>').locked);
 check("YouTube and other sites are never locked", !fp("https://www.youtube.com/watch?v=x").locked && !fp("https://example.com/").locked);
-check("the reason is explained in plain words", /while you play another person/.test(fp("https://www.chess.com/play/online").reason) && /puzzles/.test(fp("https://lichess.org/training").reason));
+check("the lock explains when analysis returns", fp("https://www.chess.com/play/online").reason === "Analysis resumes after the game." &&
+  fp("https://lichess.org/training").reason === "Finish the puzzle to see analysis.");
 
 // ---------------- 2. licences (license.js) ----------------
 console.log("2. licence keys");
@@ -182,9 +191,9 @@ const stopsBefore = FakeWorker.engine.sent.filter((m) => m === "stop").length;
 FakeWorker.engine.onmessage({ data: "info depth 12 multipv 1 score cp 40 pv e2e4 e7e5" });
 await sleep(40);
 check("(analysis was showing)", $("bestMove").textContent === "e4");
-reply({ type: "page", site: "chesscom", locked: true, kind: "game", reason: "A game is being played on this tab, so Pawnshot is off until it ends.", board: true, video: false });
+reply({ type: "page", ...fp("https://www.chess.com/game/live/123456"), board: true, video: false });
 await sleep(20);
-check("a live game locks the panel: lock card with the reason", w.document.body.classList.contains("locked") && !$("lock").hidden && /game is being played/.test($("lockText").textContent) && $("lockTitle").textContent === "Game in progress");
+check("a live game locks the panel: lock card with the reason", w.document.body.classList.contains("locked") && !$("lock").hidden && $("lockText").textContent === "Analysis resumes after the game." && $("lockTitle").textContent === "Game in progress");
 check("the engine stops and no best move, arrow or line is left on screen", FakeWorker.engine.sent.filter((m) => m === "stop").length > stopsBefore && $("bestMove").textContent === "—" && $("arrows").innerHTML === "" && $("lines").innerHTML === "");
 check("every way to read or analyse is disabled", ["snap", "editBtn", "pictureBtn", "auto", "fen", "go", "undo", "redo"].every((id) => $(id).disabled));
 reply({ type: "view", bar: true });
@@ -207,6 +216,14 @@ reply({ type: "page", site: "chesscom", locked: false, board: true, video: false
 await sleep(30);
 check("when the game ends the panel unlocks by itself and says so", !w.document.body.classList.contains("locked") && $("lock").hidden && /game is over/.test($("status").textContent) && !$("snap").disabled);
 check("and analysis resumes", FakeWorker.engine.sent.filter((m) => String(m).startsWith("position")).length > posCount);
+reply({ type: "page", ...fp(tournaments) });
+check("paused in the lobby with no Snapshot or Follow", !$("lock").hidden && $("lockTitle").textContent === "Analysis paused" &&
+  $("lockText").textContent === "Open a finished game to review it." && $("snap").disabled && $("auto").disabled);
+reply({ type: "page", ...fp(tournaments, "", { mode: "playing" }) });
+check("when a game starts the message updates without lifting the lock", $("lockTitle").textContent === "Game in progress" && $("snap").disabled);
+reply({ type: "page", ...fp(tournaments) });
+reply({ type: "page", ...fp("https://www.chess.com/analysis"), board: true });
+check("leaving the lobby does not announce a game result", $("lock").hidden && !$("snap").disabled && $("status").textContent === "");
 $("snap").onclick({});
 await sleep(10);
 reply({ type: "snapshot", id: last("snapshot").id, fen: null, locked: true, reason: "A game is being played on this tab." });

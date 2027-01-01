@@ -61,6 +61,17 @@ check("best move in SAN + eval + depth", $("bestMove").textContent === "e4" && $
 const lines = [...w.document.querySelectorAll("#lines .line")];
 check("3 lines with sign-colored scores", lines.length === 3 && lines[0].querySelector("b").className === "pos" && lines[2].querySelector("b").className === "neg", lines.map((l) => l.innerHTML).join(" || "));
 check("arrows drawn for each line", ($("arrows").innerHTML.match(/<g /g) || []).length === 3);
+{
+  const best = $("arrows").querySelector("g.best");
+  const others = [...$("arrows").querySelectorAll("g.alternative")];
+  const width = (group) => +group.querySelector("line").getAttribute("stroke-width");
+  check("the best move stands out above two quieter alternatives", best === $("arrows").lastElementChild &&
+    best.getAttribute("fill") === "#00795c" && others.length === 2 &&
+    others.every((g) => width(g) < width(best) && +g.getAttribute("opacity") < +best.getAttribute("opacity")));
+  const line = best.querySelector("line");
+  check("e4 starts clear of the e2 pawn and still points to the centre of e4",
+    +line.getAttribute("x1") === 4.5 && +line.getAttribute("y1") === 6.19 && best.querySelector("polygon").getAttribute("points").startsWith("4.5,4.5 "));
+}
 check("eval bar moved above 50%", parseFloat($("evalfill").style.height) > 50, $("evalfill").style.height);
 check("best move squares highlighted", w.document.querySelectorAll("#board .sq.hl").length === 2);
 
@@ -214,7 +225,9 @@ console.log("   compact view");
 const layouts = () => posted.filter((m) => m.type === "layout");
 await sleep(40);
 check("panel announces its full-size layout at load", layouts().length >= 1 && layouts().at(-1).compact === false && layouts().at(-1).width === 372, JSON.stringify(layouts().at(-1)));
+check("startup has no resize animation", !layouts().at(-1).animate);
 w.dispatchEvent(new w.MessageEvent("message", { data: { type: "toggleCompact" } }));
+check("an explicit toggle requests motion", layouts().at(-1).animate === true);
 check("toggleCompact from the host switches to the compact layout", w.document.body.classList.contains("compact") && layouts().at(-1).compact === true && layouts().at(-1).width === 296, JSON.stringify(layouts().at(-1)));
 check("and persists the choice", storeLocal.compactMode === true, JSON.stringify(storeLocal));
 w.dispatchEvent(new w.MessageEvent("message", { data: { type: "toggleCompact" } }));
@@ -234,10 +247,19 @@ console.log("   order and amount");
   check("from top to bottom: board, moves, what the engine says, controls, the rest", order.every((v, i) => v >= 0 && (!i || v > order[i - 1])), order.join());
   check("three groups of symbols at most", $("controls").querySelectorAll(".group").length === 3);
   check("FEN, links, depth, lines and the plan are under More, closed at first", $("more").hidden && ["fen", "go", "openLichess", "openChesscom", "copyFen", "depthMax", "multipv", "planBtn", "settingsBtn"].every((id) => $("more").contains($(id))));
+  const fades = [];
+  $("more").animate = (frames, options) => fades.push({ frames, options });
   $("moreBtn").click();
   check("More opens, says so to a screen reader, and is remembered", !$("more").hidden && $("moreBtn").getAttribute("aria-expanded") === "true" && storeLocal.moreOpen === true);
+  check("More fades in for 110 ms", fades.length === 1 && fades[0].options.duration === 110 && fades[0].frames[0].opacity === 0 && fades[0].frames[1].opacity === 1);
   $("moreBtn").click();
-  check("and closes", $("more").hidden && storeLocal.moreOpen === false);
+  check("More closes immediately", $("more").hidden && storeLocal.moreOpen === false && fades.length === 1);
+  w.matchMedia = (query) => ({ matches: query === "(prefers-reduced-motion: reduce)" });
+  $("moreBtn").click();
+  check("reduced motion opens More immediately", !$("more").hidden && fades.length === 1);
+  $("moreBtn").click();
+  delete w.matchMedia;
+  delete $("more").animate;
   const can = () => w.document.body.classList.contains("can-follow");
   const pageIs = (o) => w.dispatchEvent(new w.MessageEvent("message", { data: { type: "page", site: null, locked: false, board: false, video: false, ...o } }));
   pageIs({}); const none = can(); pageIs({ video: true }); const vid = can(); pageIs({ board: true, site: "chesscom" });
@@ -368,18 +390,38 @@ const toPanel = [];
 frame.contentWindow.postMessage = (...a) => toPanel.push(a[0]);
 compactBtn.click();
 check("Compact button asks the panel to toggle (panel owns the state)", toPanel.some((m) => m.type === "toggleCompact"), JSON.stringify(toPanel));
+const resizes = [];
+hw.matchMedia = () => ({ matches: false });
+Object.defineProperty(hw.navigator, "hardwareConcurrency", { value: 8 });
+host.animate = (frames, options) => {
+  const motion = { frames, options, cancel() { this.canceled = true; } };
+  resizes.push(motion);
+  return motion;
+};
 fromPanel({ type: "layout", compact: true, width: 296 });
+check("restoring compact mode is instant", !resizes.length);
 check("compact layout narrows the shell (296 + 2px border)", host.style.width === "298px" && host.dataset.compact === "true", `${host.style.width} ${host.dataset.compact}`);
 check("button now says 'Full view'", /Full view/.test(compactBtn.title));
-fromPanel({ type: "layout", compact: false, width: 372 });
+fromPanel({ type: "layout", compact: false, width: 372, animate: true });
+check("a manual resize scales the shell for 150 ms", resizes.length === 1 && resizes[0].options.duration === 150 && resizes[0].frames[0].transform === `scale(${298 / 374})`);
 check("back to the full width", host.style.width === "374px" && host.dataset.compact === "false" && /Compact view/.test(compactBtn.title));
-fromPanel({ type: "layout", compact: true, width: 296 });
+fromPanel({ type: "layout", compact: true, width: 296, animate: true });
+check("switching back interrupts the first animation", resizes.length === 2 && resizes[0].canceled);
 minBtn.click();
+check("docking interrupts the resize without waiting", resizes.length === 2 && resizes[1].canceled);
 const barEl = hw.document.querySelector("[data-pawnshot-bar]");
 const openPanel = () => barEl.shadowRoot.querySelector("button.open").click();
 check("only the eval bar: the panel is out of sight but its frame is still on the page (Chrome would slow a hidden one down)", host.style.opacity === "0" && host.style.width === "1px" && host.style.pointerEvents === "none" && host.hasAttribute("inert") && host.style.display !== "none" && frame.style.display === "block" && barEl.style.display === "block");
 openPanel();
 check("opening it again brings back the compact width and the header", bar.style.display === "flex" && host.style.width === "298px" && host.style.opacity === "1" && !host.hasAttribute("inert") && barEl.style.display === "none");
+hw.matchMedia = (query) => ({ matches: query === "(prefers-reduced-motion: reduce)" });
+fromPanel({ type: "layout", compact: false, width: 372, animate: true });
+check("reduced motion switches sizes instantly", resizes.length === 2 && host.style.width === "374px");
+hw.matchMedia = () => ({ matches: false });
+Object.defineProperty(hw.navigator, "deviceMemory", { value: 2, configurable: true });
+fromPanel({ type: "layout", compact: true, width: 296, animate: true });
+check("low memory also skips motion", resizes.length === 2 && host.style.width === "298px");
+delete hw.navigator.deviceMemory;
 fromPanel({ type: "layout", compact: false, width: 372 });
 
 // ---- stays fully on screen ----
