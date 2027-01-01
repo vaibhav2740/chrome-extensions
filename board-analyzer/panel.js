@@ -2085,15 +2085,14 @@ const cropSheet = createCropSheet({ $, onRead: (blob, crop) => readPicture(blob,
 
 const UPSELL_WHY = {
   scans: `You have used today's ${FREE_LIMITS.scansPerDay} free scans. They come back tomorrow, or go unlimited with Premium.`,
-  follow: `Following a video move by move is Pawnshot Premium. The free plan includes ${FREE_LIMITS.followMinutes} minutes of it every day.`,
-  followTime: `That was today's ${FREE_LIMITS.followMinutes} free minutes of following a video. They come back tomorrow, or follow as long as you like with Premium. Snapshot keeps working.`,
-  depth: `The free plan searches up to depth ${FREE_LIMITS.maxDepth} with ${FREE_LIMITS.maxLines} lines. Premium goes to depth 30 with 5 lines.`,
-  info: 'Pawnshot is free to use. Premium lifts the limits and adds a few extras.',
+  followTime: `You've used today's ${FREE_LIMITS.followMinutes} free minutes of Follow. They reset tomorrow. Snapshot still works.`,
+  depth: `Free supports depth ${FREE_LIMITS.maxDepth} with ${FREE_LIMITS.maxLines} lines.`,
 };
 const upsellOpen = () => document.body.classList.contains('upsell');
 function openUpsell(reason) {
   if (reason === 'followTime') { barProblem = `Today’s ${FREE_LIMITS.followMinutes} free minutes of Follow are used up`; pushBar(); }
-  $('upsellWhy').textContent = UPSELL_WHY[reason] || UPSELL_WHY.info;
+  $('upsellWhy').textContent = UPSELL_WHY[reason] || '';
+  $('upsellWhy').hidden = !UPSELL_WHY[reason];
   document.body.classList.add('upsell');
 }
 function closeUpsell() { document.body.classList.remove('upsell'); }

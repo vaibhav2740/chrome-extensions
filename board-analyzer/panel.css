@@ -374,12 +374,21 @@ body.compact .lock-card p { font-size: 11px; }
 body.upsell #upsell { display: block; }
 body.upsell #main { display: none; }
 .gold { background: linear-gradient(180deg, #ffe08a, #ffb627); -webkit-background-clip: text; background-clip: text; color: transparent; }
-.perks { list-style: none; margin: 4px 0 6px; padding: 0; display: flex; flex-direction: column; gap: 8px; }
-.perks li { display: flex; flex-direction: column; gap: 2px; padding: 10px 14px; border-radius: 16px; background: rgba(255, 255, 255, 0.075); }
-.perks b { font-size: 12.5px; }
-.perks span { font-size: 11.5px; line-height: 1.4; color: rgba(235, 238, 255, 0.7); }
+#upsell .sheet-head { margin-bottom: 15px; }
+#upsell .edit-note { color: #bec6d4; line-height: 17px; margin: 12px 3px; }
+.plans { width: 100%; table-layout: fixed; border-spacing: 0; border-radius: 15px; overflow: hidden; background: #ffffff0a; font-size: 12px; font-variant-numeric: tabular-nums; }
+.plans th, .plans td { height: 36px; padding: 0 5px; text-align: center; }
+.plans tbody tr > * { border-top: 1px solid #ffffff10; }
+.plans th { font-weight: 600; }
+.plans th:first-child { width: 43%; padding-left: 14px; text-align: left; }
+.plans td { color: #bdc4d4; }
+.plans tr > :last-child { background: #ffd2720f; color: #ffda89; font-weight: 600; }
+.plans thead { color: #cbd0dc; }
+.plans thead th:first-child { color: #bac2d2; font-weight: 500; }
+body.compact .plans { font-size: 11.5px; }
+body.compact .plans th:first-child { padding-left: 10px; }
 #upsell .row button { flex: 1; }
-#upsellGo { background: #ffc53d; color: #2a1a00; }
+#upsellGo { background: linear-gradient(#ffe18a, #ffc341); box-shadow: inset 0 1px 0 #fff4c2b0; color: #2a1a00; }
 #upsellGo:hover { background: #ffd061; }
 
 /* more contrast asked for in the system settings: edges around what is only a fill otherwise */

@@ -244,6 +244,18 @@ await waitFor(idle);
 await sleep(20);
 check("and the plan line does not count them", /Free · 10 min of Follow left today/.test($("planText").textContent), $("planText").textContent);
 const plan = await import(`file://${SRC}/plan.js`);
+{
+  const { FREE_LIMITS: free, PREMIUM_LIMITS: paid, THEMES } = plan;
+  const themes = Object.values(THEMES);
+  const table = $("upsell").querySelector("table");
+  const row = (label) => [...table.tBodies[0].rows].find(r => r.cells[0].textContent === label);
+  const values = (label) => [...row(label).cells].slice(1).map(c => c.textContent).join("|");
+  check("the plan comparison has column and row headers", table.querySelectorAll('th[scope="col"]').length === 3 && table.querySelectorAll('th[scope="row"]').length === 4);
+  check("the comparison matches the Follow allowance and analysis limits",
+    values("Video Follow") === `${free.followMinutes} min/day|Unlimited` && paid.followMinutes === Infinity &&
+    values("Max depth") === `${free.maxDepth}|${paid.maxDepth}` && values("Analysis lines") === `${free.maxLines}|${paid.maxLines}`);
+  check("the comparison counts the included board themes", values("Board themes") === `${themes.filter(t => t.free).length}|${themes.length}`);
+}
 store.followQuota = { day: today, used: 0 };
 check("the free plan follows videos for 10 minutes a day", (await plan.followLeft(false)) === 600000);
 check("time spent following is counted and kept", (await plan.useFollow(false, 90000)) === 510000 && store.followQuota.used === 90000);
@@ -252,6 +264,7 @@ store.followQuota = { day: "2001-01-01", used: 600000 };
 check("a new day brings the free minutes back", (await plan.followLeft(false)) === 600000);
 $("multipv").value = "5"; $("multipv").onchange();
 check("5 lines on the free plan: back to 3, and Premium is explained", $("multipv").value === "3" && w.document.body.classList.contains("upsell") && /depth 20 with 3 lines/.test($("upsellWhy").textContent));
+check("the sheet shows the limit that triggered it", !$("upsellWhy").hidden);
 $("upsellClose").click();
 $("depthMax").value = "26"; $("depthMax").onchange();
 check("depth 26 on the free plan: capped at 20", $("depthMax").value === "20" && w.document.body.classList.contains("upsell"));
@@ -275,6 +288,7 @@ reply({ type: "videoFrame", id: last("videoFrame").id, ok: false, error: "No vid
 await sleep(30);
 check("(the video's picture cannot be had: it stops and says so)", !$("auto").checked && /could not be read/.test($("noteText").textContent), $("noteText").textContent);
 $("planBtn").click();
+check("opening Premium from More clears the previous limit message", $("upsellWhy").hidden && !$("upsellWhy").textContent);
 $("upsellGo").click();
 check("Get Premium opens the options page at the Premium section", sentToBg.some((m) => m.type === "openOptions" && m.section === "premium") && !w.document.body.classList.contains("upsell"));
 $("settingsBtn").click();

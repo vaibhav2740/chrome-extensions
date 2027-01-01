@@ -151,14 +151,20 @@
   <section id="upsell" aria-label="Pawnshot Premium">
     <div class="sheet-head">
       <div class="sheet-title">Pawnshot <span class="gold">Premium</span></div>
-      <p id="upsellWhy" class="edit-note"></p>
+      <p id="upsellWhy" class="edit-note" hidden></p>
     </div>
-    <ul class="perks">
-      <li><b>Follow videos without a limit</b><span>The board keeps up with the video by itself, move after move, with the best move ready. Free: 10 minutes a day.</span></li>
-      <li><b>Deeper analysis</b><span>Depth up to 30 and up to 5 lines. Free: depth 20, 3 lines.</span></li>
-      <li><b>Board colours</b><span>Four more board themes.</span></li>
-    </ul>
-    <p class="edit-note">Everything still runs on your device. Premium never helps in a game that is being played.</p>
+    <table class="plans" aria-label="Compare Free and Premium">
+      <thead>
+        <tr><th scope="col">Feature</th><th scope="col">Free</th><th scope="col">Premium</th></tr>
+      </thead>
+      <tbody>
+        <tr><th scope="row">Video Follow</th><td>10 min/day</td><td>Unlimited</td></tr>
+        <tr><th scope="row">Max depth</th><td>20</td><td>30</td></tr>
+        <tr><th scope="row">Analysis lines</th><td>3</td><td>5</td></tr>
+        <tr><th scope="row">Board themes</th><td>2</td><td>6</td></tr>
+      </tbody>
+    </table>
+    <p class="edit-note">Analysis stays on your device and pauses during live games against people.</p>
     <div class="row">
       <button id="upsellClose">Not now</button>
       <button id="upsellGo" class="primary">Get Premium</button>
