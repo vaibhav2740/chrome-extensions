@@ -12,9 +12,9 @@
     <div class="wrap">
       <a class="brand" href="#" aria-label="Pawnshot, top of the page"><img src="icons/96.png" alt="" width="36" height="36"><span>Pawnshot</span></a>
       <nav aria-label="Sections">
-        <a href="#premium">Plan</a>
-        <a href="#look">Look</a>
+        <a href="#look">Appearance</a>
         <a href="#analysis">Analysis</a>
+        <a href="#premium">Plan</a>
         <a href="#fairplay">Fair play</a>
         <a href="#privacy">Privacy</a>
       </nav>
@@ -44,6 +44,38 @@
     </section>
 
     <h1 id="title" class="page-title">Settings</h1>
+
+    <section id="look" class="card">
+      <h2>Appearance</h2>
+      <div class="row tall">
+        <div class="label" id="themesLabel"><b>Board colours</b></div>
+        <div id="themes" class="themes" role="radiogroup" aria-labelledby="themesLabel"></div>
+      </div>
+      <div class="row">
+        <div class="label" id="glassLabel"><b>Panel style</b><span id="glassHint"></span></div>
+        <div id="glass" class="seg" role="radiogroup" aria-labelledby="glassLabel"></div>
+      </div>
+      <div class="row">
+        <label class="label" for="compact"><b>Start in compact view</b><span>Show the board, best move and score.</span></label>
+        <input type="checkbox" id="compact" class="switch" role="switch">
+      </div>
+    </section>
+
+    <section id="analysis" class="card">
+      <h2>Analysis</h2>
+      <div class="row">
+        <label class="label" for="depth"><b>Search depth</b><span id="depthHint"></span></label>
+        <div class="slide"><input id="depth" type="range" min="8" max="30" step="1"><output id="depthOut" for="depth"></output></div>
+      </div>
+      <div class="row">
+        <div class="label" id="linesLabel"><b>Best lines shown</b><span id="linesHint"></span></div>
+        <div id="lines" class="seg" role="radiogroup" aria-labelledby="linesLabel"></div>
+      </div>
+      <div class="row">
+        <div class="label"><b>Keyboard shortcut</b><span>Opens and hides Pawnshot. Chrome keeps this setting.</span></div>
+        <div class="keys"><kbd id="shortcut2">Alt+Shift+A</kbd><button id="shortcutBtn" class="btn" type="button">Change in Chrome</button></div>
+      </div>
+    </section>
 
     <section id="premium" class="plan">
       <div class="card table">
@@ -86,38 +118,6 @@
         <div id="devBox" class="dev" hidden>
           <label><input type="checkbox" id="devPremium"> Developer: turn on Premium in this unpacked copy (testing only, never in a store install)</label>
         </div>
-      </div>
-    </section>
-
-    <section id="look" class="card">
-      <h2>Look</h2>
-      <div class="row tall">
-        <div class="label" id="themesLabel"><b>Board colours</b></div>
-        <div id="themes" class="themes" role="radiogroup" aria-labelledby="themesLabel"></div>
-      </div>
-      <div class="row">
-        <div class="label" id="glassLabel"><b>Panel style</b><span id="glassHint"></span></div>
-        <div id="glass" class="seg" role="radiogroup" aria-labelledby="glassLabel"></div>
-      </div>
-      <div class="row">
-        <label class="label" for="compact"><b>Start in the compact view</b><span>A smaller panel: the board, the best move and the score.</span></label>
-        <input type="checkbox" id="compact" class="switch" role="switch">
-      </div>
-    </section>
-
-    <section id="analysis" class="card">
-      <h2>Analysis</h2>
-      <div class="row">
-        <label class="label" for="depth"><b>Search depth</b><span id="depthHint"></span></label>
-        <div class="slide"><input id="depth" type="range" min="8" max="30" step="1"><output id="depthOut" for="depth"></output></div>
-      </div>
-      <div class="row">
-        <div class="label" id="linesLabel"><b>Best lines shown</b><span id="linesHint"></span></div>
-        <div id="lines" class="seg" role="radiogroup" aria-labelledby="linesLabel"></div>
-      </div>
-      <div class="row">
-        <div class="label"><b>Keyboard shortcut</b><span>Opens and hides Pawnshot. Chrome keeps this setting.</span></div>
-        <div class="keys"><kbd id="shortcut2">Alt+Shift+A</kbd><button id="shortcutBtn" class="btn" type="button">Change in Chrome</button></div>
       </div>
     </section>
 

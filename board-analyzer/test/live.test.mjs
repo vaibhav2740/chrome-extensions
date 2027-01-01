@@ -398,4 +398,44 @@ console.log("8. a white pawn moves in a soft picture, no colours for the last mo
 }
 
 P.w.close();
+
+console.log("A video starts with an empty board");
+{
+  const { $, tell, last, w } = await bootPanel({ page: { video: true } });
+  FakeEngine.read = () => seen("8/8/8/8/8/8/8/8");
+  $("auto").click();
+  await waitFor(() => last("videoFrame"));
+  tell({ type: "videoFrame", id: last("videoFrame").id, ok: true, blob: blob(), size: [600, 600] });
+  await waitFor(() => last("followStart"));
+  check("the empty board is tracked with one waiting message before the next frame", !!last("followStart") &&
+    $("live").classList.contains("wait") && /waiting for the game/.test($("liveText").textContent) &&
+    $("scanNote").hidden && $("liveSelect").hidden);
+  $("auto").click();
+  w.close();
+}
+
+console.log("Manual selection from the compact search row");
+{
+  const panel = await bootPanel({ store: { compactMode: true }, page: { video: true } });
+  const { $, tell, last, w } = panel;
+  FakeEngine.read = () => seen("8/8/8/8/8/8/8/8", { found: "none", corners: null, boards: [] });
+  $("auto").click();
+  await waitFor(() => last("videoFrame"));
+  tell({ type: "videoFrame", id: last("videoFrame").id, ok: true, blob: blob(), size: [1280, 720] });
+  await waitFor(() => w.__panel.follow.state === "seek");
+  check("one waiting message with a manual action", !$("live").hidden && $("scanNote").hidden && !$("liveSelect").hidden);
+  $("liveSelect").click();
+  check("Select board opens the crop tool", w.__panel.cropSheet.isOpen());
+  $("cropImg").getBoundingClientRect = () => ({ left: 0, top: 0, width: 320, height: 180 });
+  const drag = (type, x, y) => $("cropWrap").dispatchEvent(new w.MouseEvent(type, { clientX: x, clientY: y, button: 0 }));
+  drag("pointerdown", 40, 30);
+  drag("pointerup", 160, 150);
+  FakeEngine.read = () => seen(START, { corners: [[160, 120], [640, 120], [640, 600], [160, 600]] });
+  $("cropRead").click();
+  await waitFor(() => last("followStart"));
+  check("Follow uses coordinates from the video frame and clears the search row", last("followStart")?.board[0] === 0.125 &&
+    last("followStart").board[2] === 0.5 && $("auto").checked && $("liveSelect").hidden && !w.__panel.seek.frame);
+  $("auto").click();
+  w.close();
+}
 done("LIVE FOLLOW");

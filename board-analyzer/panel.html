@@ -27,6 +27,10 @@
     <div id="live" class="live" hidden role="status">
       <span class="live-dot" aria-hidden="true"></span>
       <span id="liveText">Live</span>
+      <button id="liveSelect" type="button" hidden>Select board</button>
+      <button id="liveDismiss" type="button" class="note-x" aria-label="Dismiss while Follow keeps looking" hidden>
+        <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4.2 3 8 6.8 11.8 3 13 4.2 9.2 8l3.8 3.8-1.2 1.2L8 9.2 4.2 13 3 11.8 6.8 8 3 4.2z"/></svg>
+      </button>
       <button id="liveNext" type="button" hidden>Next board</button>
       <button id="liveCatch" type="button" hidden title="Go to the position shown now (→ at the last move does the same)">Catch up</button>
     </div>
@@ -84,6 +88,7 @@
     <div id="more" hidden>
       <div class="fenrow">
         <input id="fen" spellcheck="false" placeholder="Paste FEN here…" aria-label="Position as FEN">
+        <button id="copyFen" class="text" title="Copy the position on the board as FEN">Copy FEN</button>
         <button id="go" title="Analyse this position">Analyze</button>
       </div>
       <div class="list">
@@ -91,9 +96,10 @@
           <button id="openLichess" class="text" title="Open this position on the Lichess analysis board">Lichess</button>
           <button id="openChesscom" class="text" title="Open this position on the Chess.com analysis board">Chess.com</button>
         </div>
-        <div class="item"><span>Position</span><button id="copyFen" class="text" title="Copy this position as FEN">Copy FEN</button></div>
-        <label class="item"><span>Depth</span><input id="depthMax" type="number" min="8" max="30" value="20"></label>
-        <label class="item"><span>Lines</span><select id="multipv"><option>1</option><option>2</option><option selected>3</option><option value="4">4 ★</option><option value="5">5 ★</option></select></label>
+        <div class="engine-settings">
+          <label class="item"><span>Depth</span><input id="depthMax" type="number" min="8" max="30" value="20"></label>
+          <label class="item"><span>Lines</span><select id="multipv"><option>1</option><option>2</option><option selected>3</option><option value="4">4 ★</option><option value="5">5 ★</option></select></label>
+        </div>
       </div>
       <div class="plan">
         <span id="planText">Free</span>

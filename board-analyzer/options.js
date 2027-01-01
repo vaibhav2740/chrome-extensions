@@ -78,7 +78,7 @@ function choices(box, items, value, onPick, picture = null) {
 }
 
 const GLASS = {
-  auto: ['Auto', 'Glass, or Basic on a slow computer.'],
+  auto: ['Auto', 'Auto switches to Basic on slower devices.'],
   on: ['Glass', 'Blurred and see-through.'],
   off: ['Basic', 'Solid. The lightest on the computer.'],
 };

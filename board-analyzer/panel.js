@@ -369,10 +369,10 @@ function barState() {
   if (page.locked) return { state: 'locked', text: lockCopy(page.kind).bar };
   if (follow.mode === 'video') {
     if (follow.state === 'start') return { state: 'busy', text: 'Finding the board…' };
-    if (follow.state === 'seek') return { state: 'wait', text: 'No board on screen. Watching for it.' };
+    if (follow.state === 'seek') return { state: 'wait', text: 'Looking for a board…' };
     if (follow.state === 'empty') return { state: 'wait', text: 'Waiting for the game to start' };
     if (follow.warned) return { state: 'wait', text: 'The board is hard to read right now' };
-    return { state: 'live', text: 'Following the video' };
+    return { state: 'live', text: follow.others.length > 1 ? boardLabel() : 'Following the video' };
   }
   if (follow.mode === 'dom') return { state: 'live', text: 'Following this page' };
   if (barProblem) return { state: 'err', text: barProblem };
@@ -901,7 +901,8 @@ async function snapshot(ev) {
 // A picture the person chose, pasted or dropped, or the boxed part of the last one.
 async function readPicture(blob, crop = null) {
   if (page.locked) return;
-  const fromVideo = crop && blob === lastShot && shotFrame; // the board selected on a frame of the video
+  // A crop can come from a Snapshot or from the frame offered while Follow looks for a board.
+  const fromVideo = crop && (blob === seek.frame?.blob ? seek.frame.size : blob === lastShot && shotFrame);
   if (busy) { cycle++; flow.cancel(); }
   const token = ++cycle;
   hideNote();
@@ -1173,8 +1174,11 @@ function turnAround() {
 const follow = { mode: null, board: null, fails: 0, relocating: false, state: null, gridless: false, others: [], pick: 0, warned: false };
 const PRESENT = 28; // of the 49 points where four squares meet: with fewer in the thumbnail, the board is not there
 const SEEK_EDGE = 1280; // pictures looked at while the board is off screen are at most this wide
+const seek = { timer: null, n: 0, frame: null, dismissed: false };
+const boardLabel = () => `Board ${follow.pick + 1} of ${follow.others.length}`;
 
 function setFollowState(state) {
+  if (state !== 'seek') { seek.frame = null; seek.dismissed = false; }
   follow.state = state;
   updateFollowChip();
   renderLive();
@@ -1316,13 +1320,13 @@ function rememberVideoBoard(out, picked = false) {
 }
 
 // Tell the host which part of the video to watch from now on (and to outline it for a moment).
-function watchBoard(board, gridless = false) {
+function watchBoard(board, gridless = false, state = 'watch') {
   videoBoard = board;
   follow.board = board;
   follow.gridless = gridless;
   clearTimeout(seek.timer);
   resetPicture();
-  setFollowState('watch');
+  setFollowState(state);
   parent.postMessage({ type: 'followStart', board, mark: true }, '*');
 }
 
@@ -1358,23 +1362,22 @@ async function startVideoFollow() {
       pushBar();
       return;
     }
-    if (out.blob) { lastShot = out.blob; shotFrame = out.frameSize || null; }
     const res = out.ok && out.result;
-    const select = lastShot && shotFrame ? [{ label: 'Select board…', run: openCrop }] : [];
     if (!res || res.pieces < 3) {
       // No game on screen right now (a camera view, a title card, a board with no pieces yet): stay on and start by
       // itself when there is one. A board drawn in an unusual way can still be pointed out.
       const board = res && res.found === 'grid' ? videoBoardOf(out) : null;
+      hideNote();
       if (board) {
         follow.others = otherBoards(out);
-        watchBoard(board, false);
-        showNote({ kind: 'info', text: 'The board in the video has no pieces yet. Pawnshot starts by itself when the game does.' });
+        watchBoard(board, false, 'empty');
       } else {
+        if (out.blob && out.frameSize) seek.frame = { blob: out.blob, size: out.frameSize };
         startSeek();
-        showNote({ kind: 'info', text: 'No chess board in the video right now. Pawnshot keeps watching and starts by itself when one appears.', actions: select });
       }
       return;
     }
+    if (out.blob) { lastShot = out.blob; shotFrame = out.frameSize || null; }
     videoBoard = videoBoardOf(out);
     videoBoardPicked = false;
     follow.gridless = videoBoardGridless = res.found !== 'grid';
@@ -1750,7 +1753,6 @@ function waitForGame(res, d) {
 }
 
 // ---- the board is off screen: look for a drawn board in the whole picture, without the reader ----
-const seek = { timer: null, n: 0 };
 const seekGap = () => Math.round((seek.n < 30 ? 1000 : 2000) * (weakDevice() ? 1.6 : 1));
 function startSeek() {
   if (follow.mode !== 'video') return;
@@ -1776,10 +1778,20 @@ async function seekOnce() {
   if (!v.ok || !v.blob) { again(); return; }
   const found = await flow.locate(v.blob);
   if (!seeking()) return;
+  if (busy || cropSheet.isOpen()) { again(); return; }
   seek.n++;
   const size = found.imageSize || v.size;
   const boards = found.ok && size ? found.boards.map((b) => boxFractions(b.box, size)).filter((b) => b[2] - b[0] > 0.05) : [];
-  if (!boards.length) { again(); return; }
+  if (!boards.length) {
+    // Reuse the frame we just checked. No extra capture or timer for manual selection.
+    if (!seek.dismissed && size && follow.others.length < 2) {
+      const first = !seek.frame;
+      seek.frame = { blob: v.blob, size };
+      if (first) renderLive();
+    }
+    again();
+    return;
+  }
   // the board that was followed, if one is about where it was; otherwise the clearest, largest one
   let k = follow.board ? boards.findIndex((b) => shareOf(b, follow.board) > 0.5) : -1;
   if (k < 0) k = 0;
@@ -1796,7 +1808,7 @@ function nextBoard() {
   track.fresh = true;
   track.black = null;
   watchBoard(follow.others[follow.pick], false);
-  setStatus(`Following board ${follow.pick + 1} of ${follow.others.length} in the video.`);
+  setStatus('');
 }
 
 // The board area no longer reads well. A board that needed the locator network is looked for again in the whole
@@ -1988,26 +2000,31 @@ function renderLive() {
   pushBar();
   const el = $('live');
   const on = !!follow.mode && !!follow.state && !page.locked;
-  el.hidden = !on;
-  if (!on) return;
+  const seeking = on && follow.state === 'seek';
+  const many = follow.others.length > 1;
+  $('liveSelect').hidden = !seeking || !seek.frame;
+  $('liveDismiss').hidden = !seeking || many;
+  el.hidden = !on || (seeking && seek.dismissed);
+  if (el.hidden) return;
   const behind = follow.state === 'watch' && !atLive();
   let cls = 'ok', text = follow.mode === 'dom' ? 'Live · in step with this page' : 'Live · in step with the video';
   if (follow.state === 'start') { cls = 'busy'; text = 'Finding the board…'; }
-  else if (follow.state === 'seek') { cls = 'wait'; text = 'No board on screen · watching for it'; }
+  else if (seeking) { cls = 'wait'; text = 'Looking for a board…'; }
   else if (follow.state === 'empty') { cls = 'wait'; text = 'Empty board · waiting for the game'; }
   else if (behind) {
     const n = future.length;
     cls = 'behind';
-    text = n ? `${n} move${n === 1 ? '' : 's'} behind the ${followed()}` : `Behind the ${followed()}`;
+    text = n ? `${n} move${n === 1 ? '' : 's'} behind` : 'Behind';
+    if (!many) text += ` the ${followed()}`;
   } else if (follow.state === 'watch' && track.premoves.length) {
     const [m] = track.premoves, n = track.premoves.length;
     text = n > 1 ? `Live · ${n} premoves, not played yet` : `Live · premove ${m.from}–${m.to}, not played yet`;
-  }
-  el.className = `live ${cls}${follow.others.length > 1 ? ' many' : ''}`;
+  } else if (many) text = `Live · ${boardLabel()}`;
+  el.className = `live ${cls}${many ? ' many' : ''}`;
   $('liveText').textContent = text;
   $('liveCatch').hidden = !behind;
-  $('liveNext').hidden = follow.others.length < 2 || follow.state === 'start';
-  $('liveNext').title = `The video shows ${follow.others.length} boards: follow the next one`;
+  $('liveNext').hidden = !many || follow.state === 'start';
+  if (many) $('liveNext').title = `${boardLabel()}. Follow the next board`;
 }
 
 $('moves').addEventListener('click', (e) => {
@@ -2016,6 +2033,14 @@ $('moves').addEventListener('click', (e) => {
 });
 $('liveCatch').onclick = catchUp;
 $('liveNext').onclick = nextBoard;
+$('liveSelect').onclick = () => {
+  if (!page.locked && seek.frame) cropSheet.open(seek.frame.blob);
+};
+$('liveDismiss').onclick = () => {
+  seek.dismissed = true;
+  seek.frame = null;
+  renderLive();
+};
 
 // ---------- editing the position ----------
 
@@ -2096,7 +2121,7 @@ function updatePlanText() {
     t.className = left <= 2 ? 'low' : '';
   } else {
     const min = Math.ceil(followMs / 60000);
-    t.textContent = followMs > 0 ? `Free · ${min} min of Follow video left today` : 'Free · Follow video used up today';
+    t.textContent = followMs > 0 ? `Free · ${min} min of Follow left today` : 'Free · Follow used up today';
     t.className = followMs <= 2 * 60000 ? 'low' : '';
   }
   $('planBtn').hidden = false;

@@ -41,6 +41,9 @@ console.log("1. free plan");
 {
   const p = await open();
   check("settings, not the welcome", p.$("welcome").hidden && p.$("title").textContent === "Settings" && p.d.querySelectorAll("h1").length === 2);
+  const order = [...p.d.querySelectorAll("main > section:not([hidden])")].map((s) => s.id);
+  const navigation = [...p.d.querySelectorAll("nav a")].slice(0, 3).map((a) => a.hash.slice(1));
+  check("Appearance and Analysis come before Plan in Settings and its navigation", order.join() === "look,analysis,premium" && navigation.join() === order.join() && p.$("look").querySelector("h2").textContent === "Appearance");
   check("the plan is on offer: price, button, key field", p.$("planBadge").textContent === "Free" && !p.$("buyBox").hidden && p.$("activeBox").hidden && p.$("price").textContent.replace(/\s/g, "") === PREMIUM_CONFIG.priceLabel.replace(/\s/g, "") && p.$("buyBtn").href === PREMIUM_CONFIG.checkoutUrl && !p.$("keyForm").hidden);
   check("no developer switch in a store copy", p.$("devBox").hidden);
   check("depth stops at the free limit", +p.$("depth").max === FREE_LIMITS.maxDepth && +p.$("depthOut").textContent <= FREE_LIMITS.maxDepth);

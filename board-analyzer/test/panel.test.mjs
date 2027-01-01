@@ -247,6 +247,8 @@ console.log("   order and amount");
   check("from top to bottom: board, moves, what the engine says, controls, the rest", order.every((v, i) => v >= 0 && (!i || v > order[i - 1])), order.join());
   check("three groups of symbols at most", $("controls").querySelectorAll(".group").length === 3);
   check("FEN, links, depth, lines and the plan are under More, closed at first", $("more").hidden && ["fen", "go", "openLichess", "openChesscom", "copyFen", "depthMax", "multipv", "planBtn", "settingsBtn"].every((id) => $("more").contains($(id))));
+  check("the position field, Copy FEN and Analyze are together", $("fen").nextElementSibling === $("copyFen") && $("copyFen").nextElementSibling === $("go"));
+  check("Depth and Lines share a row and keep their labels", $("depthMax").closest("label").nextElementSibling === $("multipv").closest("label") && $("depthMax").labels.length === 1 && $("multipv").labels.length === 1);
   const fades = [];
   $("more").animate = (frames, options) => fades.push({ frames, options });
   $("moreBtn").click();
