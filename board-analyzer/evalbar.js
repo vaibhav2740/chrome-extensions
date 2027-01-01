@@ -11,7 +11,7 @@
 // evaluation, then what can be pressed); one main button; no text under 11 px; the state has a symbol of its own and
 // not only a colour; a number that changes rolls, briefly, and nothing moves when nothing changed.
 globalThis.__pawnshotBar = (() => {
-  const GAP = 6, EDGE = 6, MIN_H = 120, SNAP = 34;
+  const GAP = 6, EDGE = 6, MIN_H = 120, SNAP = 34, DRAG_THRESHOLD = 5;
   const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
   const widthFor = (h) => Math.round(clamp(h * 0.065, 27, 32)); // 27: room for "0.0" at 11 px
   const POD = 196;
@@ -125,7 +125,7 @@ button.quiet { height: 24px; min-width: 24px; margin-right: -5px; color: rgba(23
     const wrap = document.createElement('div');
     wrap.className = 'wrap right off';
     wrap.innerHTML = `
-      <div class="cap" role="button" tabindex="0" aria-expanded="false">
+      <div class="cap" role="button" tabindex="0" aria-expanded="false" aria-keyshortcuts="Shift+ArrowLeft Shift+ArrowRight Shift+ArrowUp Shift+ArrowDown">
         <div class="head"><span class="sym"></span></div>
         <div class="track"><div class="fill"></div><div class="mid"></div><div class="num w low"></div></div>
       </div>
@@ -179,9 +179,21 @@ button.quiet { height: 24px; min-width: 24px; margin-right: -5px; color: rgba(23
     };
     const fits = (p) => p.x >= EDGE - 2 && p.x + p.w <= innerWidth - EDGE + 2;
 
+    // Theatre mode can resize the video without resizing the window. Observe only the active target.
+    let observer, observed = null;
+    function observe(target) {
+      if (target === observed || typeof ResizeObserver !== 'function') return;
+      observer?.disconnect();
+      observed = target;
+      if (target) {
+        observer ??= new ResizeObserver(layoutSoon);
+        observer.observe(target);
+      }
+    }
     function layout() {
       if (!visible() || grab) return;
       const r = place.dock ? boardRect() : null;
+      observe(r?.element || null);
       if (r) {
         const other = place.side === 'left' ? 'right' : 'left';
         dockedSide = fits(beside(r, place.side)) || !fits(beside(r, other)) ? place.side : other;
@@ -216,40 +228,48 @@ button.quiet { height: 24px; min-width: 24px; margin-right: -5px; color: rgba(23
       return best;
     };
     const capture = (node, id) => { try { node.setPointerCapture(id); } catch (e) { /* synthetic event */ } };
-    cap.addEventListener('pointerdown', (e) => {
-      if (e.button) return;
-      grab = { how: 'move', dx: e.clientX - at.x, dy: e.clientY - at.y, x: e.clientX, y: e.clientY, moved: false };
-      capture(cap, e.pointerId);
-    });
-    cap.addEventListener('pointermove', (e) => {
-      if (!grab || grab.how !== 'move') return;
-      if (!grab.moved && Math.hypot(e.clientX - grab.x, e.clientY - grab.y) < 5) return; // still a click
+    const down = (e) => {
+      if (e.button || grab) return;
+      grab = { sizing: e.currentTarget === grip, id: e.pointerId, start: at, x: e.clientX, y: e.clientY, moved: false };
+      capture(e.currentTarget, e.pointerId);
+    };
+    const move = (e) => {
+      if (!grab || e.pointerId !== grab.id) return;
+      const { start, sizing } = grab;
+      const dx = e.clientX - grab.x, dy = e.clientY - grab.y;
+      if (!grab.moved && (sizing ? Math.abs(dy) : Math.hypot(dx, dy)) < DRAG_THRESHOLD) return;
       if (!grab.moved) { grab.moved = true; wrap.classList.add('moving'); openPod(false); }
-      setAt(clamp(e.clientX - grab.dx, EDGE, innerWidth - EDGE - at.w), clamp(e.clientY - grab.dy, EDGE, Math.max(EDGE, innerHeight - EDGE - at.h)), at.h);
+      if (sizing) {
+        setAt(start.x, start.y, clamp(start.h + dy, MIN_H, innerHeight - EDGE - start.y));
+        return;
+      }
+      setAt(clamp(start.x + dx, EDGE, innerWidth - EDGE - start.w), clamp(start.y + dy, EDGE, Math.max(EDGE, innerHeight - EDGE - start.h)), start.h);
       wrap.classList.toggle('snap', !!snapSide());
-    });
-    grip.addEventListener('pointerdown', (e) => {
-      if (e.button) return;
-      grab = { how: 'size', y: e.clientY, h: at.h, moved: true };
-      wrap.classList.add('moving');
-      capture(grip, e.pointerId);
-    });
-    grip.addEventListener('pointermove', (e) => {
-      if (!grab || grab.how !== 'size') return;
-      setAt(at.x, at.y, clamp(grab.h + e.clientY - grab.y, MIN_H, innerHeight - EDGE - at.y));
-    });
+    };
     const drop = (e) => {
-      if (!grab) return;
+      if (!grab || e.pointerId !== grab.id) return;
       const g = grab;
       grab = null;
       wrap.classList.remove('moving', 'snap');
-      if (!g.moved) { if (e.type === 'pointerup') openPod(!pinned, true); return; }
-      const side = g.how === 'move' ? snapSide() : null;
+      // A tap, a cancelled gesture or a resize that ended where it started must never detach the bar.
+      if (e.type !== 'pointerup' || !g.moved || (g.sizing && Math.abs(at.h - g.start.h) < DRAG_THRESHOLD)) {
+        at = g.start;
+        layout();
+        if (e.type === 'pointerup' && !g.sizing && !g.moved) openPod(!pinned, true);
+        return;
+      }
+      const side = g.sizing ? null : snapSide();
       if (side) place = { ...place, dock: true, side }; else free();
       save(place);
       layout();
     };
-    for (const node of [cap, grip]) { node.addEventListener('pointerup', drop); node.addEventListener('pointercancel', drop); }
+    for (const node of [cap, grip]) {
+      node.addEventListener('pointerdown', down);
+      node.addEventListener('pointermove', move);
+      node.addEventListener('pointerup', drop);
+      node.addEventListener('pointercancel', drop);
+      node.addEventListener('lostpointercapture', drop);
+    }
 
     // ---- the details ----
     let pinned = false, hover = null;
@@ -268,10 +288,12 @@ button.quiet { height: 24px; min-width: 24px; margin-right: -5px; color: rgba(23
       const step = { ArrowLeft: [-8, 0], ArrowRight: [8, 0], ArrowUp: [0, -8], ArrowDown: [0, 8] }[e.key];
       if (e.key === 'Escape' && wrap.classList.contains('open')) { openPod(false); cap.focus(); }
       else if (e.target === cap && (e.key === 'Enter' || e.key === ' ')) openPod(!pinned, true);
-      else if (e.target === cap && step) {
+      // Plain arrows belong to the player even if the last click focused the bar.
+      else if (e.target === cap && step && e.shiftKey && !e.altKey && !e.ctrlKey && !e.metaKey && !grab) {
         setAt(clamp(at.x + step[0], EDGE, innerWidth - EDGE - at.w), clamp(at.y + step[1], EDGE, Math.max(EDGE, innerHeight - EDGE - at.h)), at.h);
         free();
         save(place);
+        layout();
       } else if (e.key !== 'Enter' && e.key !== ' ') return; // on a button these two press it
       e.stopPropagation(); // Space and the arrows are also the video player's keys
       if (e.target === cap) e.preventDefault();
@@ -327,6 +349,14 @@ button.quiet { height: 24px; min-width: 24px; margin-right: -5px; color: rgba(23
       update,
       layout,
       layoutSoon,
+      // A free position belongs to the previous board, not the next video or selected target.
+      followBoard() {
+        if (!place.dock) {
+          place = { ...place, dock: true };
+          save(place);
+        }
+        layoutSoon();
+      },
       setPlace(p) {
         if (!p || typeof p !== 'object') return;
         const n = (v, lo, hi, or) => (Number.isFinite(v) ? clamp(v, lo, hi) : or);
@@ -335,7 +365,7 @@ button.quiet { height: 24px; min-width: 24px; margin-right: -5px; color: rgba(23
       setGlass(on) { wrap.classList.toggle('basic', !on); },
       show(on) {
         el.style.display = on ? 'block' : 'none';
-        if (!on) { openPod(false); grab = null; wrap.classList.remove('moving', 'snap'); } else layout();
+        if (!on) { observe(null); openPod(false); grab = null; wrap.classList.remove('moving', 'snap'); } else layout();
       },
     };
   };

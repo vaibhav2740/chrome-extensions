@@ -6,16 +6,15 @@ const { check, done } = checker();
 console.log("1. on the page");
 const storage = {};
 let video;
+function setupVideo(w, rect) {
+  video = w.document.querySelector("video");
+  Object.defineProperties(video, { videoWidth: { value: 1280 }, videoHeight: { value: 720 }, readyState: { value: 4 }, paused: { value: false } });
+  rect(video, 100, 80, 800, 450); // the window is 1024 x 768
+  w.HTMLCanvasElement.prototype.getContext = () => ({ drawImage() {}, getImageData: (x, y, a, b) => ({ data: new Uint8ClampedArray(a * b * 4) }) });
+  w.HTMLCanvasElement.prototype.toBlob = (cb) => cb(null);
+}
 const pageWithVideo = (extra = {}) => bootHost({
-  html: '<div id="player"><video></video></div>', storage,
-  before: (w, rect) => {
-    video = w.document.querySelector("video");
-    Object.defineProperties(video, { videoWidth: { value: 1280 }, videoHeight: { value: 720 }, readyState: { value: 4 }, paused: { value: false } });
-    rect(video, 100, 80, 800, 450); // the window is 1024 x 768
-    w.HTMLCanvasElement.prototype.getContext = () => ({ drawImage() {}, getImageData: (x, y, a, b) => ({ data: new Uint8ClampedArray(a * b * 4) }) });
-    w.HTMLCanvasElement.prototype.toBlob = (cb) => cb(null);
-  },
-  ...extra,
+  html: '<div id="player"><video></video></div>', storage, before: setupVideo, ...extra,
 });
 const H = pageWithVideo();
 await sleep(20);
@@ -158,6 +157,94 @@ H.w.close();
   check("on a page with nothing to follow the panel opens instead", N.host.dataset.view === "panel");
   await sleep(30);
   N.w.close();
+}
+
+console.log("3b. automatic video docking during player interaction");
+{
+  const saved = { view: "bar", barPlace: { dock: false, x: 0.8, y: 0.4, h: 320, side: "left" } };
+  let resized, observed;
+  const V = pageWithVideo({ storage: saved, before(w, rect) {
+    setupVideo(w, rect);
+    w.ResizeObserver = class {
+      constructor(cb) { resized = cb; }
+      observe(el) { observed = el; }
+      disconnect() { observed = null; }
+    };
+  } });
+  const { w } = V;
+  const meter = w.document.querySelector("[data-pawnshot-bar]");
+  const handle = meter.shadowRoot.querySelector(".grip"), face = meter.shadowRoot.querySelector(".cap");
+  const read = () => box(meter);
+  const gesture = (node, dx, dy, end = "pointerup") => {
+    const x = read().x + 5, y = read().y + (node === handle ? read().h : 15);
+    for (const [type, step] of [["pointerdown", 0], ["pointermove", 1], [end, 1]]) {
+      node.dispatchEvent(new w.MouseEvent(type, { clientX: x + step * dx, clientY: y + step * dy, bubbles: true }));
+    }
+  };
+  const key = (key, shiftKey = false) => face.dispatchEvent(new w.KeyboardEvent("keydown", { key, shiftKey, bubbles: true, cancelable: true, composed: true }));
+  const follow = async (board) => { V.fromPanel({ type: "followStart", board }); await sleep(45); };
+  const aligned = (left, top, height) => {
+    const p = read();
+    return Math.abs(p.x + p.w + 6 - left) <= 1 && Math.abs(p.y - top) <= 1 && Math.abs(p.h - height) <= 1;
+  };
+  check("restores a free position while waiting", read().h === 320);
+  await follow(BOARD);
+  check("detection overrides manual placement from another video", aligned(L, T, HT));
+  gesture(face, 480, 0);
+  check("a deliberate drag detaches and releases the observer", !saved.barPlace.dock && !observed);
+  gesture(face, -480, 0);
+  check("dragging back restores automatic placement", saved.barPlace.dock && aligned(L, T, HT));
+  face.focus();
+  let passed = 0;
+  w.document.addEventListener("keydown", () => passed++);
+  for (const code of ["ArrowRight", "ArrowDown", "ArrowLeft", "ArrowUp"]) {
+    check(code + " stays available to the player", key(code) && aligned(L, T, HT));
+  }
+  check("all four keys bubble out of the bar", passed === 4);
+  for (const dy of [0, 2, -2]) gesture(handle, 0, dy);
+  check("grip taps and jitter keep the bar attached and the card closed", saved.barPlace.dock && aligned(L, T, HT) && face.getAttribute("aria-expanded") === "false");
+  for (const node of [handle, face]) {
+    gesture(node, 400, -75, "pointercancel");
+    check("an interrupted " + node.className + " gesture rolls back", saved.barPlace.dock && aligned(L, T, HT));
+  }
+  gesture(handle, 0, 35, "lostpointercapture");
+  check("losing pointer capture releases the gesture", saved.barPlace.dock && aligned(L, T, HT));
+  const player = w.document.getElementById("player");
+  Object.defineProperty(w.document, "fullscreenElement", { value: player, writable: true });
+  V.rect(video, 0, 60, 1024, 576);
+  w.document.dispatchEvent(new w.Event("fullscreenchange")); await sleep(45);
+  check("fullscreen repositions and grows the bar without dragging", meter.parentNode === player && aligned(256, 118, 358), JSON.stringify(read()));
+  V.rect(video, 80, 50, 864, 486);
+  resized?.(); await sleep(45);
+  check("video resize works without a window event", observed === video && aligned(296, 99, 302), JSON.stringify(read()));
+  w.document.fullscreenElement = null;
+  V.rect(video, 100, 80, 800, 450);
+  w.document.dispatchEvent(new w.Event("fullscreenchange")); await sleep(45);
+  check("leaving fullscreen restores alignment", meter.parentNode === w.document.documentElement && aligned(L, T, HT));
+  const x = read().x;
+  check("Shift + arrow deliberately moves the bar", !key("ArrowRight", true) && read().x === x + 8 && saved.barPlace.dock === false);
+  await follow([0.7, 0.5, 0.925, 0.9]);
+  check("switching to a smaller board reattaches and resizes", aligned(660, 305, 180));
+  gesture(handle, 0, -30);
+  check("an intentional resize still works", !saved.barPlace.dock && read().h === 150);
+  await follow(BOARD);
+  check("returning to the larger board restores its height", aligned(L, T, HT) && observed === video);
+  meter.shadowRoot.querySelector(".open").click();
+  check("returning to the panel releases the video observer", !observed);
+  V.w.close();
+}
+
+{
+  let restore;
+  const V = pageWithVideo({ storage: {}, before(w, rect) {
+    setupVideo(w, rect);
+    w.chrome.storage.local.get = (_, cb) => { restore = cb; };
+  } });
+  V.fromPanel({ type: "followStart", board: BOARD });
+  restore({ view: "bar", barPlace: { dock: false, h: 320 } });
+  const p = box(V.w.document.querySelector("[data-pawnshot-bar]"));
+  check("late storage cannot detach an already detected board", p.x === 267 && p.h === 280, JSON.stringify(p));
+  V.w.close();
 }
 
 console.log("4. the panel behind it");

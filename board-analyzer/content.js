@@ -401,10 +401,10 @@
   function boardRect() {
     let r = null;
     const own = [...document.querySelectorAll('wc-chess-board, chess-board, cg-board')].filter((b) => areaOf(b) > 0).sort((a, b) => areaOf(b) - areaOf(a))[0];
-    if (own) { const b = own.getBoundingClientRect(); r = { x: b.left, y: b.top, w: b.width, h: b.height }; }
+    if (own) { const b = own.getBoundingClientRect(); r = { x: b.left, y: b.top, w: b.width, h: b.height, element: own }; }
     else {
       const v = followedBoard && findVideo(true);
-      if (v) r = onScreen(v, followedBoard);
+      if (v) r = { ...onScreen(v, followedBoard), element: v };
     }
     return r && r.w > 60 && r.h > 60 ? r : null;
   }
@@ -635,6 +635,7 @@
       if (host.style.visibility !== 'hidden') return;
       host.style.visibility = '';
       evalBar.setPlace(v && v.barPlace);
+      if (followedBoard) evalBar.followBoard(); // detection can finish before storage returns
       if (v && v.view === 'bar' && view === 'panel' && (hasBoard() || findVideo(true))) setView('bar', false);
     };
     try { store.get(['view', 'barPlace'], start); } catch (e) { start(null); }
@@ -682,7 +683,8 @@
       try { target.moveBefore(host, null); fitIntoView(); } catch (e) { /* stays where it is */ }
     }
     // the bar has no frame to keep alive, so it can always come along
-    if (evalBar.el.parentNode !== target) { target.appendChild(evalBar.el); evalBar.layoutSoon(); }
+    if (evalBar.el.parentNode !== target) target.appendChild(evalBar.el);
+    evalBar.layoutSoon();
   });
 
   // Picture of the visible page for the scanner. The panel hides itself first so it is not in the picture; the
@@ -762,7 +764,7 @@
       if (!fairPlay().locked && Array.isArray(d.board) && d.board.length === 4 && d.board.every((x) => Number.isFinite(+x))) {
         startFollow(d.board.map(Number));
         if (d.mark) { try { markBoard(follow.board); } catch (err) { /* only a hint */ } }
-        evalBar.layoutSoon();
+        evalBar.followBoard();
       }
     } else if (d.type === 'followStop') {
       stopFollow();
