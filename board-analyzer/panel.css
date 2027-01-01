@@ -281,7 +281,8 @@ body.editing #main > :not(#boardWrap):not(#editor) { display: none !important; }
 body.editing #arrows, body.editing #evalbar { display: none; }
 /* Reclaim the hidden evaluation bar's space, keeping whole-pixel squares. */
 body.editing #boardWrap { width: 336px; height: 336px; margin-inline: auto; }
-.edit-note { margin: 10px 2px 0; font-size: 11.5px; line-height: 16px; color: #c1c8d8; text-align: center; }
+.edit-note { margin: 10px 2px 0; font-size: 11.5px; line-height: 1.4; color: rgba(235, 238, 255, 0.6); }
+:where(#editor) .edit-note { line-height: 16px; color: #c1c8d8; text-align: center; }
 .edit-note.err { color: #ff9d96; }
 .edit-note.warn { color: #ffd479; }
 .palette { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 6px; align-items: center; margin: 12px auto 0; }
@@ -327,7 +328,7 @@ body.compact .note { margin-top: 8px; padding: 8px 6px 8px 14px; border-radius: 
 body.compact .live { margin-top: 10px; min-height: 30px; padding: 3px 5px 3px 12px; font-size: 11px; }
 body.compact #moves { margin-top: 6px; padding: 3px 6px; font-size: 11px; }
 body.compact.editing #boardWrap { width: 264px; height: 264px; }
-body.compact .edit-note { font-size: 11px; }
+body.compact #eNote { font-size: 11px; }
 body.compact .palette { gap: 5px; }
 body.compact button.tool { width: 31px; height: 31px; justify-self: center; padding: 3px; border-radius: 11px; }
 body.compact .segrow { gap: 5px; }
