@@ -6,6 +6,7 @@ node_modules/
 **/keys.local.js
 _backups/
 chess-companion/
+regqube-ai-player/
 
 # Store builds (npm run pack)
 pawnshot-*.zip
