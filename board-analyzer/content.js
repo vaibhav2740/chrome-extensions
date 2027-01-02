@@ -267,7 +267,7 @@
   const SPOT = 12; // ...or this many on each of two squares: a white pawn in a soft picture changes little
   const slowDevice = (navigator.hardwareConcurrency || 8) <= 4 || (navigator.deviceMemory || 8) <= 4;
   const follow = {
-    board: null, region: null, box: null, timer: null, seq: 0, sent: null, prev: null, changedAt: 0,
+    board: null, region: null, box: null, timer: null, watchId: 0, seq: 0, sent: null, prev: null, changedAt: 0,
     want: false, wantAt: 0, inflight: 0, gap: 0, lastFrame: 0, cost: 0, partAt: 0,
   };
 
@@ -308,8 +308,9 @@
     return [Math.max(0, b[0] - w * m), Math.max(0, b[1] - h * m), Math.min(1, b[2] + w * m), Math.min(1, b[3] + h * m)];
   }
 
-  function startFollow(board) {
+  function startFollow(board, watchId) {
     stopFollow();
+    follow.watchId = watchId;
     follow.board = followedBoard = board;
     follow.region = expand(board, 0.06);
     const [rx0, ry0, rx1, ry1] = follow.region;
@@ -339,18 +340,19 @@
     return Math.min(1000, Math.round(ms));
   }
 
-  async function sendFrame(v, px) {
+  async function sendFrame(v, px, region) {
     follow.want = false;
     follow.inflight = Date.now();
-    const g = await grabVideo(v, follow.region, 1024);
-    if (!follow.board) return;
+    const g = await grabVideo(v, region, 1024);
+    // The player may have switched boards while the canvas encoded this crop.
+    if (follow.region !== region) return;
     if (!g.ok) {
       follow.inflight = 0;
-      if (g.tainted) { stopFollow(); toPanel({ type: 'followError', error: g.error }); }
+      if (g.tainted) { stopFollow(); toPanel({ type: 'followError', watchId: follow.watchId, error: g.error }); }
       return;
     }
     // the thumbnail goes along: it is what the next thumbnails are compared with once this picture is read
-    toPanel({ type: 'followFrame', seq: follow.seq, blob: g.blob, size: g.size, box: follow.box, region: follow.region, px, pxSize: REGION });
+    toPanel({ type: 'followFrame', watchId: follow.watchId, seq: follow.seq, blob: g.blob, size: g.size, box: follow.box, region, px, pxSize: REGION });
   }
 
   async function tick() {
@@ -361,9 +363,10 @@
     if (!v || document.hidden || host.style.display === 'none' || fairPlay().locked) { schedule(500); return; }
     const t0 = performance.now();
     let px;
-    try { px = thumbnail(v, follow.region); } catch (e) {
+    const region = follow.region;
+    try { px = thumbnail(v, region); } catch (e) {
       stopFollow();
-      toPanel({ type: 'followError', error: TAINTED });
+      toPanel({ type: 'followError', watchId: follow.watchId, error: TAINTED });
       return;
     }
     follow.cost = follow.cost * 0.8 + (performance.now() - t0) * 0.2;
@@ -376,17 +379,17 @@
     if (moved && (still || Date.now() - follow.changedAt > 1000)) {
       follow.sent = px;
       follow.changedAt = 0;
-      toPanel({ type: 'followTiles', seq: ++follow.seq, px, size: REGION, ...(still ? {} : { was }) });
+      toPanel({ type: 'followTiles', watchId: follow.watchId, seq: ++follow.seq, px, size: REGION, ...(still ? {} : { was }) });
     } else if (moved && was && Date.now() - Math.max(follow.changedAt, follow.partAt) > 300) {
       // something keeps moving on a part of the board (a stream's pop-up): with the picture from a moment ago the
       // panel can tell which squares are at rest, and see a move on those without waiting
       follow.partAt = Date.now();
-      toPanel({ type: 'followTiles', seq: ++follow.seq, px, was, size: REGION, part: true });
+      toPanel({ type: 'followTiles', watchId: follow.watchId, seq: ++follow.seq, px, was, size: REGION, part: true });
     }
     // a sharp picture is taken when the board is still (a busy picture that never settles: after 1.5 s anyway)
     const ready = still || Date.now() - follow.wantAt > 1500;
-    if (follow.want && ready && !follow.inflight && Date.now() - follow.lastFrame >= follow.gap) await sendFrame(v, px);
-    if (follow.board && !follow.timer) schedule(nextLook(v, still));
+    if (follow.want && ready && !follow.inflight && Date.now() - follow.lastFrame >= follow.gap) await sendFrame(v, px, region);
+    if (follow.region === region && !follow.timer) schedule(nextLook(v, still));
   }
 
   const onSeek = () => { if (follow.board) { follow.want = true; follow.wantAt = Date.now(); schedule(60); } };
@@ -762,7 +765,7 @@
       toPanel({ type: 'clockLook', id: d.id, ...(ok ? aroundBoard(v, d.board.map(Number), !!d.first) : { ok: false }) });
     } else if (d.type === 'followStart') {
       if (!fairPlay().locked && Array.isArray(d.board) && d.board.length === 4 && d.board.every((x) => Number.isFinite(+x))) {
-        startFollow(d.board.map(Number));
+        startFollow(d.board.map(Number), d.watchId);
         if (d.mark) { try { markBoard(follow.board); } catch (err) { /* only a hint */ } }
         evalBar.followBoard();
       }
@@ -771,7 +774,7 @@
       hideMark();
     } else if (d.type === 'followGrab') {
       if (follow.board) { if (!follow.want) follow.wantAt = Date.now(); follow.want = true; if (!follow.timer) schedule(0); }
-    } else if (d.type === 'followDone') {
+    } else if (d.type === 'followDone' && d.watchId === follow.watchId) {
       follow.inflight = 0;
       follow.lastFrame = Date.now();
       follow.gap = Math.max(0, Math.min(3000, +d.gap || 0));

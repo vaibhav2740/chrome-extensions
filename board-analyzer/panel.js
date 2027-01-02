@@ -701,6 +701,8 @@ window.addEventListener('message', (e) => {
   if (d.type === 'bar') { barCommand(d.command); return; }
   if (d.type === 'page') { onPage(d); return; }
   if (d.type === 'shown') { onShown(!!d.visible); return; }
+  // A frame or thumbnail can already be queued when the viewer selects another board.
+  if (d.watchId !== undefined && d.watchId !== watchId) return;
   if (d.type === 'followFrame') { onFollowFrame(d); return; }
   if (d.type === 'followTiles') { onFollowTiles(d); return; }
   if (d.type === 'followError') { onFollowError(d.error); return; }
@@ -842,9 +844,10 @@ async function countScan(out) {
 
 // Read the current video frame. -> the scan flow's outcome, or null when there is no readable video.
 let videoRefused = false; // the site does not let its video be read at all
-async function readVideo() {
+async function readVideo(expectedWatch) {
   const v = await videoFrame();
   if (v.locked) { onPage({ ...page, locked: true, reason: v.error }); return { ok: false, kind: 'cancelled' }; }
+  if (expectedWatch !== undefined && expectedWatch !== watchId) return null;
   videoRefused = !!v.tainted;
   if (!v.ok || !v.blob) return null;
   const out = await flow.scanBlob(v.blob, null, 'video');
@@ -1196,13 +1199,17 @@ const track = {
   redMoves: false, // this video colours the last move red: there, red does not mean a premove
   strict: false,  // the last double-check was overtaken by moves and did not fit: hold still for the next one
 };
+// Each watched area has its own identity, even when switching A → B → A.
+let watchId = 0;
 function resetPicture() { // the board moved in the video, or Follow stopped: the old thumbnail means nothing now
   clearTimeout(track.timer);
-  Object.assign(track, { ref: null, refFen: null, box: null, unverified: 0, timer: null, asked: 0, pending: null, checking: null, strict: false, heldAt: 0 });
+  watchId++;
+  follow.relocating = false;
+  Object.assign(track, { reading: false, ref: null, refFen: null, box: null, unverified: 0, timer: null, asked: 0, pending: null, checking: null, strict: false, heldAt: 0 });
 }
 function resetTrack() {
   resetPicture();
-  Object.assign(track, { live: null, liveLast: null, recent: [], black: null, reading: false, trust: 0, fresh: false, emptied: false, doubt: null, moved: 0, premoves: [], redMoves: false });
+  Object.assign(track, { live: null, liveLast: null, recent: [], black: null, trust: 0, fresh: false, emptied: false, doubt: null, moved: 0, premoves: [], redMoves: false });
 }
 // On how many squares two placements differ.
 const differ = (a, b) => {
@@ -1327,7 +1334,7 @@ function watchBoard(board, gridless = false, state = 'watch') {
   clearTimeout(seek.timer);
   resetPicture();
   setFollowState(state);
-  parent.postMessage({ type: 'followStart', board, mark: true }, '*');
+  parent.postMessage({ type: 'followStart', watchId, board, mark: true }, '*');
 }
 
 let followRun = 0; // Follow switched off and on again: an answer to the earlier start must not touch the new one
@@ -1476,7 +1483,8 @@ function lookLater() {
 
 async function onFollowFrame(d) {
   track.asked = 0;
-  const done = (gap = 0) => parent.postMessage({ type: 'followDone', gap }, '*');
+  const readId = watchId;
+  const done = (gap = 0) => parent.postMessage({ type: 'followDone', watchId: readId, gap }, '*');
   const idle = follow.mode !== 'video' || follow.state === 'seek' || follow.state === 'start';
   if (idle || busy || page.locked || editor.isOpen() || cropSheet.isOpen() || !d.blob) { done(); return; }
   track.reading = true;
@@ -1492,6 +1500,7 @@ async function onFollowFrame(d) {
   const out = await flow.scanBlob(d.blob, null, 'video', { ...(box ? { box } : {}), gridOnly: !follow.gridless });
   // a slow computer rests a little between reads (half as long as a read took)
   done(Math.min(2000, Math.round((Date.now() - t0) / 2)));
+  if (readId !== watchId) return; // leave the new board's pending read and position alone
   track.reading = false;
   const c = track.checking;
   track.checking = null;
@@ -1768,7 +1777,8 @@ function startSeek() {
 
 async function seekOnce() {
   seek.timer = null;
-  const seeking = () => follow.mode === 'video' && follow.state === 'seek';
+  const id = watchId;
+  const seeking = () => id === watchId && follow.mode === 'video' && follow.state === 'seek';
   const again = () => { if (seeking()) { clearTimeout(seek.timer); seek.timer = setTimeout(seekOnce, seekGap()); } };
   if (!seeking()) return;
   if (busy || page.locked || !shown || document.hidden || editor.isOpen() || cropSheet.isOpen()) { again(); return; }
@@ -1803,6 +1813,7 @@ async function seekOnce() {
 // The video shows several boards: follow the next one.
 function nextBoard() {
   if (follow.mode !== 'video' || follow.others.length < 2 || page.locked) return;
+  clocks.run++; // a clock reading for the previous game cannot settle the new game's turn
   follow.pick = (follow.pick + 1) % follow.others.length;
   follow.fails = 0;
   track.fresh = true;
@@ -1816,10 +1827,11 @@ function nextBoard() {
 async function followMiss() {
   follow.fails++;
   if (follow.fails === 3 && follow.gridless && !follow.relocating) {
+    const id = watchId;
     follow.relocating = true;
-    const out = await readVideo();
+    const out = await readVideo(id);
+    if (id !== watchId) return;
     follow.relocating = false;
-    if (follow.mode !== 'video') return;
     if (out && out.ok && out.result.pieces >= 3) {
       const b = videoBoardOf(out);
       if (b) watchBoard(b, out.result.found !== 'grid');

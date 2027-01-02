@@ -438,4 +438,93 @@ console.log("Manual selection from the compact search row");
   $("auto").click();
   w.close();
 }
+
+console.log("Switching boards with a frame in flight");
+{
+  const encoded = [];
+  let thumbnails = 0;
+  const H = bootHost({
+    html: "<video></video>",
+    before(w, rect) {
+      const v = w.document.querySelector("video");
+      Object.defineProperties(v, { videoWidth: { value: 1280 }, videoHeight: { value: 720 }, readyState: { value: 4 } });
+      rect(v, 0, 0, 960, 540);
+      w.HTMLCanvasElement.prototype.getContext = () => ({
+        drawImage() {}, getImageData() { thumbnails++; return { data: new Uint8ClampedArray(REGION * REGION * 4) }; },
+      });
+      w.HTMLCanvasElement.prototype.toBlob = (cb) => encoded.push(cb);
+    },
+  });
+  H.fromPanel({ type: "followStart", watchId: 1, board: [0.05, 0.1, 0.5, 0.9] });
+  await waitFor(() => encoded.length === 1);
+  H.fromPanel({ type: "followStart", watchId: 2, board: [0.65, 0.3, 0.875, 0.7] });
+  await waitFor(() => encoded.length === 2);
+  encoded[0](blob());
+  await sleep(0);
+  check("the first crop cannot be sent with the second board's coordinates", !H.last("followFrame"));
+  encoded[1](blob());
+  await sleep(0);
+  check("the new crop arrives normally", H.last("followFrame")?.watchId === 2 && H.last("followFrame").size[0] === 323);
+  const before = thumbnails;
+  const seek = () => H.w.document.querySelector("video").dispatchEvent(new H.w.Event("seeked"));
+  H.fromPanel({ type: "followDone", watchId: 1, gap: 0 });
+  seek();
+  await waitFor(() => thumbnails > before);
+  check("the old reply cannot release the new board's read", thumbnails > before && encoded.length === 2);
+  H.fromPanel({ type: "followDone", watchId: 2, gap: 0 });
+  seek();
+  await waitFor(() => encoded.length === 3);
+  check("the current reply allows the next frame", encoded.length === 3);
+  H.w.close();
+}
+{
+  const { $, tell, last, count, w } = await bootPanel({ page: { video: true } });
+  const { follow, flow, track } = w.__panel;
+  const boards = [[64, 72, 640, 648], [832, 216, 1120, 504]];
+  FakeEngine.read = () => seen(START, { boards, corners: [[64, 72], [640, 72], [640, 648], [64, 648]], imageSize: [1280, 720] });
+  $("auto").click();
+  await waitFor(() => last("videoFrame"));
+  tell({ type: "videoFrame", id: last("videoFrame").id, ok: true, blob: blob(), size: [1280, 720] });
+  await waitFor(() => last("followStart"));
+
+  // Hold the answer until after Next board, without depending on the speed of the machine.
+  const reads = [];
+  flow.scanBlob = () => new Promise((resolve) => reads.push(resolve));
+  const frame = () => ({ type: "followFrame", watchId: last("followStart").watchId,
+    blob: blob(), size: [600, 600], region: region(follow.board), box: BOX });
+  const first = frame();
+  tell(first);
+  $("liveNext").click();
+  const second = frame();
+  const starts = count("followStart");
+  reads[0]({ ok: true, result: seen(START) });
+  await sleep(0);
+  check("a delayed read cannot recenter the second board on the first", follow.pick === 1 &&
+    follow.board[0] === 0.65 && count("followStart") === starts && track.fresh);
+  check("the old reply only acknowledges the first board", first.watchId !== second.watchId &&
+    last("followDone")?.watchId === first.watchId);
+  tell(second);
+  tell(first); // a queued message from the previous watch
+  check("only the selected board starts a new read", reads.length === 2);
+  const other = "rnbqkbnr/pppp1ppp/8/4p3/4P3/5N2/PPPP1PPP/RNBQKB1R";
+  reads[1]({ ok: true, result: seen(other) });
+  await sleep(0);
+  check("the new board's position is accepted and its index stays correct", $("fen").value.startsWith(other) &&
+    follow.pick === 1 && follow.board[0] === 0.65 && !track.reading && last("followDone")?.watchId === second.watchId);
+
+  // Same coordinates as before, different watch. A stale miss must not trigger a whole-video search.
+  tell(frame());
+  tell({ type: "bar", command: "next" });
+  tell({ type: "bar", command: "next" });
+  const current = frame();
+  tell(current);
+  reads.at(-2)({ ok: true, result: { found: "none" } });
+  await sleep(0);
+  check("rapid switches leave the newest read in flight", follow.state === "watch" && track.reading && follow.pick === 1);
+  reads.at(-1)({ ok: true, result: seen(other) });
+  await sleep(0);
+  check("the latest watch still completes", !track.reading && follow.state === "watch" && follow.pick === 1);
+  $("auto").click();
+  w.close();
+}
 done("LIVE FOLLOW");
